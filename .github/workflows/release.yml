@@ -1,0 +1,152 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+      - name: Verify tag and release metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          node --input-type=module -e '
+            import { appendFileSync, readFileSync } from "node:fs";
+
+            const tag = process.env.GITHUB_REF_NAME ?? "";
+            const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+            if (typeof pkg.version !== "string" || pkg.version.length === 0 || /[\r\n]/.test(pkg.version)) {
+              throw new Error(`Invalid package.json version: ${JSON.stringify(pkg.version)}`);
+            }
+            const expectedTag = `v${pkg.version}`;
+            if (tag !== expectedTag) {
+              throw new Error(`Tag mismatch: expected ${expectedTag}, got ${tag}`);
+            }
+            const isPrerelease = pkg.version.split("+")[0].includes("-");
+            const outputPath = process.env.GITHUB_OUTPUT ?? "";
+            if (!outputPath) {
+              throw new Error("GITHUB_OUTPUT is not set");
+            }
+            appendFileSync(
+              outputPath,
+              `tag=${tag}\nversion=${pkg.version}\nis_prerelease=${String(isPrerelease)}\n`,
+              "utf8",
+            );
+          '
+      - name: Install lefthook
+        run: |
+          set -euo pipefail
+          npm install --no-save -g lefthook@2.3.1
+      - name: Run check and E2E
+        run: |
+          set -euo pipefail
+          pnpm check && DH_E2E_REQUIRE_LEFTHOOK=1 pnpm e2e
+      - name: Pack and verify release artifacts
+        id: pack
+        env:
+          EXPECTED_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          npm pack --pack-destination "$RUNNER_TEMP" --json --foreground-scripts=false > "$RUNNER_TEMP/pack.json"
+          node --input-type=module -e '
+            import { appendFileSync, existsSync, readFileSync } from "node:fs";
+            import { basename, join } from "node:path";
+
+            const runnerTemp = process.env.RUNNER_TEMP ?? "";
+            const expectedVersion = process.env.EXPECTED_VERSION ?? "";
+            const outputPath = process.env.GITHUB_OUTPUT ?? "";
+            if (!runnerTemp) throw new Error("RUNNER_TEMP is not set");
+            if (!outputPath) throw new Error("GITHUB_OUTPUT is not set");
+
+            const parsed = JSON.parse(readFileSync(join(runnerTemp, "pack.json"), "utf8"));
+            if (!Array.isArray(parsed) || parsed.length !== 1) {
+              throw new Error("Expected a single pack entry from npm pack --json");
+            }
+            const entry = parsed[0];
+            if (entry.name !== "@yangga/doc-harness") {
+              throw new Error(`Unexpected package name: ${JSON.stringify(entry.name)}`);
+            }
+            if (entry.version !== expectedVersion) {
+              throw new Error(
+                `Packed version mismatch: expected ${expectedVersion}, got ${JSON.stringify(entry.version)}`,
+              );
+            }
+            if (
+              typeof entry.filename !== "string" ||
+              entry.filename.length === 0 ||
+              basename(entry.filename) !== entry.filename ||
+              /[\r\n]/.test(entry.filename)
+            ) {
+              throw new Error(`Invalid tarball filename: ${JSON.stringify(entry.filename)}`);
+            }
+            const tarballPath = join(runnerTemp, entry.filename);
+            if (!existsSync(tarballPath)) {
+              throw new Error(`Packed tarball not found: ${tarballPath}`);
+            }
+
+            const buildInfo = JSON.parse(readFileSync("dist/build-info.json", "utf8"));
+            if (buildInfo.version !== expectedVersion) {
+              throw new Error(
+                `build-info.json version mismatch: expected ${expectedVersion}, got ${JSON.stringify(buildInfo.version)}`,
+              );
+            }
+            if (typeof buildInfo.sourceCommit !== "string" || buildInfo.sourceCommit.length === 0) {
+              throw new Error(`Invalid build-info.json sourceCommit: ${JSON.stringify(buildInfo.sourceCommit)}`);
+            }
+            if (buildInfo.sourceCommit.includes("-dirty")) {
+              throw new Error(`Refusing to release dirty build: ${buildInfo.sourceCommit}`);
+            }
+
+            appendFileSync(outputPath, `tarball=${entry.filename}\n`, "utf8");
+          '
+          shasum -a 256 dist/dh.mjs > "$RUNNER_TEMP/dh.mjs.sha256"
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: |
+          set -euo pipefail
+          args=(--verify-tag --generate-notes)
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" \
+            dist/dh.mjs \
+            "$RUNNER_TEMP/dh.mjs.sha256" \
+            "$RUNNER_TEMP/$TARBALL"
+      - name: Publish to npm
+        env:
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: |
+          set -euo pipefail
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            npm publish "$RUNNER_TEMP/$TARBALL" --provenance --access public --tag next
+          else
+            npm publish "$RUNNER_TEMP/$TARBALL" --provenance --access public
+          fi
