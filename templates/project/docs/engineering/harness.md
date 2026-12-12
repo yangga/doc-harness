@@ -36,7 +36,23 @@
 
 ## 하네스 버전 갱신
 
-하네스를 새 버전으로 올릴 때는 다음 수동 절차를 따른다.
+하네스를 새 버전으로 올릴 때는 설치형 CLI(`@yangga/doc-harness`)를 사용하는 것을 기본 절차로 한다.
+
+1. 필요하면 먼저 변경 예정 파일만 미리 확인한다(디스크 무변경).
+
+   ```sh
+   npx @yangga/doc-harness@latest upgrade --dry-run
+   ```
+
+2. 저장소 루트에서 업그레이드를 실행한다(전역 설치 환경이면 `doc-harness upgrade`). 기존 `manifest.json` 의 `stack` 값과 프로젝트 소유 파일은 보존되며 하네스 소유 파일·번들·`manifest.json` 만 원자 교체된다.
+
+   ```sh
+   npx @yangga/doc-harness@latest upgrade
+   ```
+
+3. `node tooling/doc-harness/dh.mjs check` 로 전체 검사가 통과하는지 확인하고 변경 내용을 리뷰해 커밋한다.
+
+오프라인 환경이거나 로컬에서 직접 빌드한 번들을 적용할 때는 다음 수동 절차를 따른다.
 
 1. 새 버전의 번들을 `tooling/doc-harness/dh.mjs` 에 덮어쓴다.
 2. `node tooling/doc-harness/dh.mjs doctor --fix` 를 실행해 하네스 소유 파일(`.agents/skills/dh-*/**`, `docs/policies/_template/**`, `tooling/doc-harness/manifest.json` 등)을 새 번들 기준으로 갱신한다.

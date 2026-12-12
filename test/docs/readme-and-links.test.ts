@@ -145,6 +145,11 @@ describe('README.md', () => {
     expect(buildInit).toContain('node dist/dh.mjs init');
     expect(buildInit).toContain('--stack none|ts-pnpm');
     expect(buildInit).toContain('node tooling/doc-harness/dh.mjs');
+    expect(buildInit).toContain('@yangga/doc-harness');
+    expect(buildInit).toContain('doc-harness');
+    expect(buildInit).toContain('prepare');
+    expect(buildInit).toContain('pack-smoke');
+    expect(buildInit).toContain('3-13');
 
     const postInstall = byTitle.get('설치 뒤 할 일') ?? '';
     expect(postInstall).toContain('pnpm install');
@@ -167,6 +172,9 @@ describe('README.md', () => {
     expect(agentTrust).toContain('폴더 신뢰');
 
     const commands = byTitle.get('명령 목록') ?? '';
+    expect(commands).toContain('upgrade');
+    expect(commands).toContain('--dry-run');
+    expect(commands).toContain('--allow-downgrade');
     expect(commands).toContain('policy decide');
     expect(commands).toContain('e918');
     expect(commands).toContain('policy amend');
@@ -185,6 +193,10 @@ describe('README.md', () => {
     expect(workflow).toContain('policy rekey');
 
     const upgrade = byTitle.get('하네스 버전 올리기') ?? '';
+    expect(upgrade).toContain('@yangga/doc-harness');
+    expect(upgrade).toContain('doc-harness upgrade');
+    expect(upgrade).toContain('--dry-run');
+    expect(upgrade).toContain('--allow-downgrade');
     expect(upgrade).toContain('tooling/doc-harness/dh.mjs');
     expect(upgrade).toContain('doctor --fix');
     expect(upgrade).toContain('check');
