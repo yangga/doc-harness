@@ -77,4 +77,11 @@ describe('run', () => {
     expect(out()).toBe('');
     expect(err()).toContain('usage: dh hook');
   });
+
+  it('dispatches upgrade from the real command table and validates usage', async () => {
+    const { io, out, err } = createIo();
+    expect(await run(['upgrade', '--unknown'], io)).toBe(ExitCode.internal);
+    expect(out()).toBe('');
+    expect(err()).toBe('usage: dh upgrade [<dir>] [--dry-run] [--allow-downgrade]\n');
+  });
 });

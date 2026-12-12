@@ -1,24 +1,47 @@
 {
-  "name": "doc-harness",
+  "name": "@yangga/doc-harness",
   "version": "0.1.0",
-  "private": true,
+  "description": "Document-driven vibecoding harness CLI (dh) and agent skill bundle",
+  "license": "MIT",
   "type": "module",
+  "bin": {
+    "doc-harness": "dist/dh.mjs"
+  },
+  "files": [
+    "dist/dh.mjs",
+    "README.md",
+    "LICENSE"
+  ],
   "engines": {
-    "node": "^22.18.0 || >=23.6.0"
+    "node": ">=22.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yangga/doc-harness.git"
+  },
+  "homepage": "https://github.com/yangga/doc-harness#readme",
+  "bugs": {
+    "url": "https://github.com/yangga/doc-harness/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "packageManager": "pnpm@10.32.1",
   "scripts": {
-    "postinstall": "node scripts/gen-embedded.ts",
+    "prepare": "node scripts/gen-embedded.ts",
+    "prepack": "node scripts/gen-embedded.ts && node scripts/build.ts",
+    "prepublishOnly": "pnpm check",
     "gen": "node scripts/gen-embedded.ts",
     "build": "pnpm gen && node scripts/build.ts",
     "smoke": "node scripts/smoke.ts",
+    "smoke:pack": "node scripts/pack-smoke.ts",
     "e2e": "pnpm build && node e2e/run.ts",
     "oracle:random": "DH_ORACLE_SEED=random vitest run --silent=false test/checks/markdown-oracle",
     "typecheck": "pnpm gen && tsc --noEmit",
     "lint": "pnpm gen && eslint .",
     "format:check": "prettier --check .",
     "test": "pnpm gen && vitest run --coverage",
-    "check": "pnpm gen && tsc --noEmit && eslint . && prettier --check . && vitest run --coverage && node scripts/build.ts && node scripts/smoke.ts"
+    "check": "pnpm gen && tsc --noEmit && eslint . && prettier --check . && vitest run --coverage && node scripts/build.ts && node scripts/smoke.ts && node scripts/pack-smoke.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

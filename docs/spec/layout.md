@@ -6,9 +6,11 @@
 
 ## 호출 문자열
 
-- 문서에서 `dh <명령>` 은 줄임 표기다. 스킬, 문서, lefthook, CI 가 실제로 부르는 문자열은 저장소 루트 기준 `node tooling/doc-harness/dh.mjs <명령>` 하나다.
-- PATH 에 `dh` 를 설치하지 않는다.
-- `skill-unknown-command` 는 스킬 본문에서 이 문자열 뒤의 명령을 [명령 표](#cli-명령)와 대조한다.
+- 문서에서 `dh <명령>` 은 줄임 표기다.
+- **프로젝트 내부 벤더링 실행(일상 운영):** 스킬, 문서, 에이전트 훅, `lefthook.yml`, CI 가 실제로 부르는 문자열은 저장소 루트 기준 `node tooling/doc-harness/dh.mjs <명령>` 하나다. 프로젝트에 커밋된 번들을 직접 실행하므로 비-Node 프로젝트 호환성과 팀원·CI 간 동일 버전 고정을 유지한다.
+- **설치형 CLI 실행(배포·초기화·업그레이드):** npm 패키지 `@yangga/doc-harness` 를 전역 설치(`npm i -g @yangga/doc-harness`)하면 실행 바이너리 `doc-harness` (`package.json` 의 `bin.doc-harness -> dist/dh.mjs`)가 제공되며, 설치 없이 실행할 때는 `npx @yangga/doc-harness <명령>` (업그레이드 시 `npx @yangga/doc-harness@latest upgrade`)을 사용한다. 설치형 CLI 의 주 역할은 새 프로젝트 초기화(`init`)와 기존 설치 프로젝트의 하네스 갱신(`upgrade`)이며, 일상적인 `check`·`policy`·`change`·`hook` 실행은 프로젝트 내부 벤더링 경계(`node tooling/doc-harness/dh.mjs <명령>`)를 그대로 따른다.
+- 전역 `PATH` 에 `dh` 라는 바이너리는 설치하지 않는다.
+- `skill-unknown-command` 는 스킬 본문에서 `node tooling/doc-harness/dh.mjs` 뒤의 명령을 [명령 표](#cli-명령)와 대조한다.
 
 ## 원본 저장소 레이아웃
 
@@ -19,17 +21,18 @@
 | `src/rules/ids.ts` | 규칙 ID 의 단일 원본. `dh rules` 와 [rules.md](rules.md)가 이것과 같아야 한다 |
 | `src/checks/`, `src/commands/`, `src/adapters/`, `src/selftest/` | 검사기, 명령, 어댑터, 자가 검증. S1 이후에 채운다 |
 | `src/output.ts`, `src/build-info.ts` | 문제 출력 형식, 빌드 때 주입하는 버전 |
-| `src/embedded/` | `scripts/gen-embedded.ts` 가 만드는 생성 모듈. 커밋하지 않는다(`.gitignore`). `skills/`, `templates/`, `stacks/`, `selftest/` 아래 파일을 경로 → 내용 문자열 표로 담는다. 파일 목록은 git 이 커밋할 파일(`git ls-files -z --cached --others --exclude-standard -- <루트>`, 작업 트리에서 지운 추적 파일 제외)이라 무시된 파일(`.DS_Store`, 편집기 백업)은 담지 않는다. git 최상위가 아닌 사본(압축을 푼 소스)에서는 루트 아래 모든 파일을 담는다. 일반 파일만 담고 심볼릭 링크·특수 파일이나 UTF-8 이 아닌 파일이 있으면 생성이 실패한다. 네 루트 중 하나라도 없으면 실패한다. `pnpm install`(`postinstall`)과 `gen`·`build`·`typecheck`·`lint`·`test`·`check` 가 다시 만든다. |
+| `src/embedded/` | `scripts/gen-embedded.ts` 가 만드는 생성 모듈. 커밋하지 않는다(`.gitignore`). `skills/`, `templates/`, `stacks/`, `selftest/` 아래 파일을 경로 → 내용 문자열 표로 담는다. 파일 목록은 git 이 커밋할 파일(`git ls-files -z --cached --others --exclude-standard -- <루트>`, 작업 트리에서 지운 추적 파일 제외)이라 무시된 파일(`.DS_Store`, 편집기 백업)은 담지 않는다. git 최상위가 아닌 사본(압축을 푼 소스)에서는 루트 아래 모든 파일을 담는다. 일반 파일만 담고 심볼릭 링크·특수 파일이나 UTF-8 이 아닌 파일이 있으면 생성이 실패한다. 네 루트 중 하나라도 없으면 실패한다. 원본 저장소의 `pnpm install`(`prepare` — 소비자 tarball 설치 시 실행되지 않도록 `postinstall` 대체)과 `gen`·`build`·`typecheck`·`lint`·`test`·`check` 가 다시 만든다. |
 | `skills/dh-*/SKILL.md` | 스킬 원본 7개: `dh-run`, `dh-change`, `dh-decide`, `dh-implement`, `dh-sync-docs`, `dh-check`, `dh-close` |
 | `templates/policy/`, `templates/change/`, `templates/glossary/`, `templates/project/` | 정책 3파일, 변경 4파일, 용어집 1파일, 프로젝트 파일(S3) |
 | `selftest/project/` | 자가 검증 표본 프로젝트(영역 1개, 시행·승인 정책, 열린·보관된 변경, 용어집, 코드와 테스트). 내장 루트이고 `src/selftest/sample.ts` 가 접두사를 떼어 내보낸다. eslint, prettier 는 보지 않는다 |
 | `stacks/ts-pnpm/` | 스택 어댑터 `ts-pnpm` 내장 템플릿 11개(`.github/workflows/check.yml`, `package.json`, `tsconfig.json`, `eslint.config.ts`, `.prettierrc.json`, `.prettierignore`, `knip.json`, `vitest.config.ts`, `.dependency-cruiser.cjs`, `src/example.ts`, `src/example.test.ts`). `init --stack ts-pnpm` 이 설치 |
 | `dist/dh.mjs` | `pnpm build` 가 만드는 의존성 없는 단일 ESM 번들(shebang 포함). 커밋하지 않는다 |
-| `scripts/` | `gen-embedded.ts`(+ `embedded-source.ts`), `build.ts`(+ `package-version.ts`, `source-commit.ts`), `smoke.ts`(번들 스모크, [config.md](config.md#빌드-때-주입하는-값)) |
+| `scripts/` | `gen-embedded.ts`(+ `embedded-source.ts`), `build.ts`(+ `package-version.ts`, `source-commit.ts`), `smoke.ts`(번들·심볼릭 링크 스모크, [config.md](config.md#빌드-때-주입하는-값)), `pack-smoke.ts`(`npm pack` tarball 화이트리스트·`postinstall` 부재·격리 오프라인 `npm install -g` + `doc-harness` 실행 스모크) |
+| `LICENSE` | MIT 라이선스. `package.json` 의 `files` 에 포함되어 `@yangga/doc-harness` 배포 tarball 에 함께 담긴다 |
 | `test/`, `e2e/` | 단위 테스트, 전 과정 테스트 |
 | `docs/plan.md`, `docs/spec/` | 계획, 계약 |
 
-번들은 `node_modules` 없이 돈다. 스킬·템플릿은 번들 안의 내장본이 원본이고 `init` 과 `doctor` 가 이것을 쓴다.
+번들은 `node_modules` 없이 돈다. 스킬·템플릿은 번들 안의 내장본이 원본이고 `init`, `upgrade`, `doctor` 가 이것을 쓴다.
 
 ## 프로젝트 레이아웃 (`init` 뒤)
 
@@ -167,6 +170,7 @@ pre-commit 훅은 스테이징된 내용이 아니라 작업 트리를 본다(�
 | 명령 | 하는 일 | 구현 |
 | --- | --- | --- |
 | `init <dir> [--stack none\|ts-pnpm] [--owner @핸들]` | 프로젝트 설치. 커밋하지 않는다. 거부 조건은 [lifecycle.md](lifecycle.md#init-의-거부-조건) | S3, S7 |
+| `upgrade [<dir>] [--dry-run] [--allow-downgrade]` | 기존 설치 프로젝트의 하네스 소유 파일·번들·`.claude/skills/dh-*`·`manifest.json` 을 원자 교체로 갱신(스택 보존, 다운그레이드 기본 차단, 커밋하지 않는다). 동작과 거부 조건은 [lifecycle.md](lifecycle.md#upgrade-의-동작과-거부-조건) | CLI |
 | `check [--fast] [--gate merge]` | 핵심 검사 63개와 그 밖의 검사. 조립은 [config.md](config.md#check-의-구성) | S1, S3 |
 | `doctor [--fix] [--strict]` | 설치 상태 검사(경로 전 세그먼트 대소문자 일치 포함). `--fix` 는 모든 대상의 상위·리프 안전성을 먼저 전수 검증한 뒤 하네스 소유 파일, `.claude/skills`([adapters.md](adapters.md#스킬-링크-d11)의 순서), `manifest.json`(마지막 기록)을 임시 파일+`renameSync` 로 원자 교체해 되돌림(대소문자 변형 리프 정규화 포함). 인자 `--` 는 사용법 오류(2) | S3, S4 |
 | `selftest [--on-disk]` | 자가 검증(D7). 규칙마다 실패 사례가 있는지도 확인. [config.md](config.md#selftest) | S1, S6 |
@@ -188,7 +192,7 @@ pre-commit 훅은 스테이징된 내용이 아니라 작업 트리를 본다(�
 
 `dh --version`(S0)은 명령이 아니라 옵션이라 위 표에 넣지 않는다(그래서 `skill-unknown-command` 의 대조 대상도 아니다). `<version> <sourceCommit>`(빌드 때 주입한 값, [config.md](config.md#빌드-때-주입하는-값)) 한 줄을 stdout 에 내고 0 으로 끝난다. 뒤에 인자가 더 있으면 사용법을 stderr 로 내고 2.
 
-명령별 동작과 거부 조건은 [lifecycle.md 의 명령 절](lifecycle.md#명령)에 있다. `check`·`selftest` 는 [config.md](config.md), `init` 은 [lifecycle.md](lifecycle.md#init-의-거부-조건), `hook` 은 [adapters.md](adapters.md)에 있다.
+명령별 동작과 거부 조건은 [lifecycle.md 의 명령 절](lifecycle.md#명령)에 있다. `check`·`selftest` 는 [config.md](config.md), `init` 은 [lifecycle.md](lifecycle.md#init-의-거부-조건), `upgrade` 는 [lifecycle.md](lifecycle.md#upgrade-의-동작과-거부-조건), `hook` 은 [adapters.md](adapters.md)에 있다.
 
 ### `dh rules`
 

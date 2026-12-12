@@ -4,6 +4,7 @@
  */
 export const knownCommands: readonly string[] = [
   'init',
+  'upgrade',
   'check',
   'doctor',
   'selftest',
