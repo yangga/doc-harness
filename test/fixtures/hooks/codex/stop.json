@@ -1,0 +1,20 @@
+{
+  "_meta": {
+    "source": "actual-cli-dump",
+    "cli": "codex-cli",
+    "version": "0.172.0",
+    "capturedAt": "2026-12-11",
+    "event": "Stop"
+  },
+  "payload": {
+    "session_id": "01a260a2-550f-71e2-8345-6b7407caadfa",
+    "turn_id": "01a260a2-5946-7093-aeb8-942add038a09",
+    "transcript_path": "/private/tmp/dh-codex-fixtures-uqyZ8A/codex-home/sessions/2026/12/11/rollout-2026-12-11T00-46-21-01a260a2-550f-71e2-8345-6b7407caadfa.jsonl",
+    "cwd": "/private/tmp/dh-codex-fixtures-uqyZ8A",
+    "hook_event_name": "Stop",
+    "model": "gpt-6.2-sol",
+    "permission_mode": "bypassPermissions",
+    "stop_hook_active": false,
+    "last_assistant_message": "Applied all four changes in one `apply_patch` call. No shell commands were run.\n\n- Added `Updated` to `docs/README.md`.\n- Created `docs/added.md` with `Added`.\n- Moved `docs/old.md` to `docs/moved.md`, preserving `old content`.\n- Deleted `docs/remove.md`."
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "_meta": {
+    "notice": "문서 기반, 실제 실행 미검증",
+    "docs": ["https://code.claude.com/docs/en/hooks"],
+    "readDate": "2026-12-11"
+  },
+  "payload": {
+    "session_id": "claude-doc-session-1",
+    "transcript_path": "/tmp/claude-transcript.jsonl",
+    "cwd": "/tmp/sample-project",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "MultiEdit",
+    "tool_input": {
+      "file_path": "CLAUDE.md",
+      "edits": [
+        {
+          "old_string": "@AGENTS.md",
+          "new_string": "@AGENTS.md\n"
+        },
+        {
+          "old_string": "AskUserQuestion",
+          "new_string": "AskUserQuestion"
+        }
+      ]
+    }
+  }
+}

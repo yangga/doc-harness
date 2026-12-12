@@ -1,0 +1,44 @@
+{
+  "name": "doc-harness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.18.0 || >=23.6.0"
+  },
+  "packageManager": "pnpm@10.32.1",
+  "scripts": {
+    "postinstall": "node scripts/gen-embedded.ts",
+    "gen": "node scripts/gen-embedded.ts",
+    "build": "pnpm gen && node scripts/build.ts",
+    "smoke": "node scripts/smoke.ts",
+    "e2e": "pnpm build && node e2e/run.ts",
+    "oracle:random": "DH_ORACLE_SEED=random vitest run --silent=false test/checks/markdown-oracle",
+    "typecheck": "pnpm gen && tsc --noEmit",
+    "lint": "pnpm gen && eslint .",
+    "format:check": "prettier --check .",
+    "test": "pnpm gen && vitest run --coverage",
+    "check": "pnpm gen && tsc --noEmit && eslint . && prettier --check . && vitest run --coverage && node scripts/build.ts && node scripts/smoke.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/commonmark": "0.27.10",
+    "@types/markdown-it": "14.1.2",
+    "@types/node": "^22.20.7",
+    "@vitest/coverage-v8": "^5.1.2",
+    "commonmark": "0.31.2",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "jiti": "^2.7.0",
+    "markdown-it": "14.1.0",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

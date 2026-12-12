@@ -1,0 +1,13 @@
+node_modules
+/dist
+/coverage
+/pnpm-lock.yaml
+/tooling/doc-harness
+/.agents/skills
+/.claude
+/.codex
+/.gemini
+/docs/policies
+/docs/draft-policies
+/docs/changes
+*.md

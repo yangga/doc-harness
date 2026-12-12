@@ -1,0 +1,12 @@
+{
+  "id": "2026-11-10-add-format",
+  "title": "인사말 형식 추가",
+  "createdAt": "2026-11-10",
+  "retires": [],
+  "dropped": ["GREET-003"],
+  "result": {
+    "closedAt": "2026-11-25",
+    "enforced": ["GREET-001"],
+    "retired": ["GREET-003"]
+  }
+}

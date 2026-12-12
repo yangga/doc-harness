@@ -1,0 +1,15 @@
+{
+  "domains": {
+    "GREET": { "name": "인사말", "folder": "greetings" }
+  },
+  "policies": [
+    {
+      "key": "GREET-001",
+      "title": "이름 기반 인사말",
+      "status": "초안",
+      "path": "docs/draft-policies/greetings/greeting.md",
+      "change": "2026-12-12-add-greeting-function"
+    }
+  ],
+  "retired": []
+}

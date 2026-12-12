@@ -1,0 +1,25 @@
+{
+  "_meta": {
+    "notice": "문서 기반, 실제 실행 미검증",
+    "docs": [
+      "https://github.com/google-gemini/gemini-cli/blob/35ffa2f5c33482848418bda71b8e3585b93d2d6b/docs/hooks/reference.md",
+      "https://github.com/google-gemini/gemini-cli/blob/35ffa2f5c33482848418bda71b8e3585b93d2d6b/docs/tools/file-system.md"
+    ],
+    "readDate": "2026-12-11",
+    "commit": "35ffa2f5c33482848418bda71b8e3585b93d2d6b"
+  },
+  "payload": {
+    "session_id": "gemini-doc-session-1",
+    "transcript_path": "/tmp/gemini-transcript.json",
+    "cwd": "/tmp/sample-project",
+    "hook_event_name": "BeforeTool",
+    "timestamp": "2026-12-11T00:00:00.000Z",
+    "tool_name": "replace",
+    "tool_input": {
+      "file_path": "docs/policies/registry.json",
+      "instruction": "update registry",
+      "old_string": "{}",
+      "new_string": "{}"
+    }
+  }
+}

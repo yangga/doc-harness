@@ -1,0 +1,9 @@
+pre-commit:
+  jobs:
+    - name: check-fast
+      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX node tooling/doc-harness/dh.mjs check --fast
+
+pre-push:
+  jobs:
+    - name: check
+      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX node tooling/doc-harness/dh.mjs check

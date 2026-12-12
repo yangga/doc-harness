@@ -1,0 +1,4 @@
+ M docs/policies/registry.json
+?? docs/changes/2026-12-12-add-greeting-function/
+?? docs/draft-policies/greetings/
+?? docs/glossary/greetings.md

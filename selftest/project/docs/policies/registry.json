@@ -1,0 +1,12 @@
+{
+  "domains": {
+    "GREET": { "name": "인사말", "folder": "greeting" }
+  },
+  "policies": [
+    { "key": "GREET-001", "title": "인사말 형식", "status": "시행", "path": "docs/policies/greeting/greeting-format.md", "rulesHash": "sha256:d5d6b2dac473034d11730f3cb6ec6f4016384590d81dcd83916adb4a1b568fab" },
+    { "key": "GREET-002", "title": "인사말 끝맺음", "status": "승인", "path": "docs/draft-policies/greeting/greeting-ending.md", "rulesHash": "sha256:4ce585ad0c86161eda233c30ec583bebec83927a64ba109a3f4025b51a38f4f8", "change": "2026-12-05-add-ending" }
+  ],
+  "retired": [
+    { "key": "GREET-003", "title": "인사말 길이 제한", "was": "초안", "date": "2026-11-25", "change": "2026-11-10-add-format", "supersededBy": null }
+  ]
+}

@@ -1,0 +1,15 @@
+import { describe, expect, it } from 'vitest';
+import { add, greet } from './example.ts';
+
+describe('add', () => {
+  it('adds two numbers', () => {
+    expect(add(1, 2)).toBe(3);
+  });
+});
+
+describe('greet', () => {
+  // policy:GREET-001 preserves the supplied name in the greeting.
+  it('returns the required greeting without changing the name', () => {
+    expect(greet('  Ada  ')).toBe('Hello,   Ada  !');
+  });
+});

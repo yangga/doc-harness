@@ -1,0 +1,8 @@
+{
+  "id": "{{ID}}",
+  "title": "{{TITLE}}",
+  "createdAt": "{{CREATED_AT}}",
+  "retires": [],
+  "dropped": [],
+  "result": null
+}

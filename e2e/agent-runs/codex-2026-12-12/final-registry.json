@@ -1,0 +1,15 @@
+{
+  "domains": {
+    "GREET": { "name": "인사말", "folder": "greetings" }
+  },
+  "policies": [
+    {
+      "key": "GREET-001",
+      "title": "이름 기반 인사말",
+      "status": "시행",
+      "path": "docs/policies/greetings/greeting.md",
+      "rulesHash": "sha256:89c74e09fd57fdb0f5cc8f8ed304b37e415761f5e61dea845eb271882b988bcd"
+    }
+  ],
+  "retired": []
+}

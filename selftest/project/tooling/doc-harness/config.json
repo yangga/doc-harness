@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "baseRef": "main",
+  "testGlobs": ["**/*.test.*", "**/*.spec.*", "**/*_test.*", "**/test_*.*", "**/{test,tests,__tests__}/**"],
+  "referenceExtensions": ["ts", "md"],
+  "protectedPaths": [],
+  "checks": []
+}

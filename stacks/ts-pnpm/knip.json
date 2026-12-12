@@ -1,0 +1,5 @@
+{
+  "entry": ["*.config.ts"],
+  "project": ["src/**/*.{ts,tsx,mts,cts}"],
+  "ignore": ["tooling/doc-harness/**"]
+}

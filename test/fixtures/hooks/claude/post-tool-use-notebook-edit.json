@@ -1,0 +1,23 @@
+{
+  "_meta": {
+    "notice": "문서 기반, 실제 실행 미검증",
+    "docs": ["https://code.claude.com/docs/en/hooks"],
+    "readDate": "2026-12-11"
+  },
+  "payload": {
+    "session_id": "claude-doc-session-1",
+    "transcript_path": "/tmp/claude-transcript.jsonl",
+    "cwd": "/tmp/sample-project",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "NotebookEdit",
+    "tool_input": {
+      "notebook_path": "notebooks/demo.ipynb",
+      "new_source": "print('updated')",
+      "edit_mode": "replace"
+    },
+    "tool_response": {
+      "notebookPath": "notebooks/demo.ipynb",
+      "success": true
+    }
+  }
+}

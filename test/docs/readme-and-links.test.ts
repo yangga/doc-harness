@@ -1,0 +1,282 @@
+import { posix, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+import { checkDocLinks, isDocLinkFile, resolveLink } from '../../src/checks/doc-links/index.ts';
+import { headingAnchors, linksOf, readMarkdown } from '../../src/checks/markdown.ts';
+import { extensionOf } from '../../src/checks/references.ts';
+import { overlay } from '../../src/fs/overlay.ts';
+import { diskView, type FileView } from '../../src/fs/view.ts';
+
+const repoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+
+const schemePattern = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+
+interface HeadingSection {
+  readonly title: string;
+  readonly body: string;
+}
+
+function parseH2Sections(markdown: string): HeadingSection[] {
+  const sections: HeadingSection[] = [];
+  let currentTitle: string | undefined;
+  let bodyLines: string[] = [];
+  let inCode = false;
+
+  for (const line of markdown.split('\n')) {
+    if (line.startsWith('```') || line.startsWith('~~~')) {
+      inCode = !inCode;
+    }
+    if (!inCode && line.startsWith('## ')) {
+      if (currentTitle !== undefined) {
+        sections.push({ title: currentTitle, body: bodyLines.join('\n').trim() });
+      }
+      currentTitle = line.slice(3).trim();
+      bodyLines = [];
+      continue;
+    }
+    if (currentTitle !== undefined) {
+      bodyLines.push(line);
+    }
+  }
+  if (currentTitle !== undefined) {
+    sections.push({ title: currentTitle, body: bodyLines.join('\n').trim() });
+  }
+  return sections;
+}
+
+function decodePercent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function directoriesOf(paths: readonly string[]): ReadonlySet<string> {
+  const directories = new Set(['.']);
+  for (const filePath of paths) {
+    for (let dir = posix.dirname(filePath); !directories.has(dir); dir = posix.dirname(dir)) {
+      directories.add(dir);
+    }
+  }
+  return directories;
+}
+
+function checkExtraDocFiles(files: FileView, targetFiles: readonly string[]): string[] {
+  const directories = directoriesOf(files.paths());
+  const anchorCache = new Map<string, ReadonlySet<string>>();
+  const anchorsOf = (filePath: string): ReadonlySet<string> => {
+    const cached = anchorCache.get(filePath) ?? headingAnchors(readMarkdown(files.read(filePath)));
+    anchorCache.set(filePath, cached);
+    return cached;
+  };
+  const issues: string[] = [];
+  for (const file of targetFiles) {
+    for (const { line, target } of linksOf(readMarkdown(files.read(file)))) {
+      if (schemePattern.test(target)) continue;
+      const hash = target.indexOf('#');
+      const beforeHash = hash === -1 ? target : target.slice(0, hash);
+      const query = beforeHash.indexOf('?');
+      const rawPath = query === -1 ? beforeHash : beforeHash.slice(0, query);
+      const anchor = hash === -1 ? '' : decodePercent(target.slice(hash + 1)).toLowerCase();
+      const resolved = rawPath === '' ? file : resolveLink(file, decodePercent(rawPath));
+      if (resolved === undefined || !(files.exists(resolved) || directories.has(resolved))) {
+        issues.push(`${file}:${String(line)} broken-link ${target}`);
+      } else if (
+        anchor !== '' &&
+        files.exists(resolved) &&
+        extensionOf(resolved) === 'md' &&
+        !anchorsOf(resolved).has(anchor)
+      ) {
+        issues.push(`${file}:${String(line)} broken-anchor ${target}`);
+      }
+    }
+  }
+  return issues;
+}
+
+describe('README.md', () => {
+  const view = diskView(repoRoot, process.env);
+  const readme = view.read('README.md');
+  const sections = parseH2Sections(readme);
+  const byTitle = new Map(sections.map((section) => [section.title, section.body]));
+
+  const requiredSections = [
+    '무엇인가',
+    '요구 사항',
+    '빌드와 init',
+    '설치 뒤 할 일',
+    '에이전트별 신뢰 절차',
+    '명령 목록',
+    '작업 흐름과 PR 리뷰 시점',
+    '하네스 버전 올리기',
+    '한계와 미검증 항목',
+  ] as const;
+
+  it('contains all 9 required H2 sections in order with non-empty bodies', () => {
+    expect(sections.map((section) => section.title)).toEqual([...requiredSections]);
+    for (const title of requiredSections) {
+      const body = byTitle.get(title);
+      expect(body).toBeDefined();
+      expect((body ?? '').length).toBeGreaterThan(40);
+    }
+  });
+
+  it('documents key operational rules, constraints, and verification status', () => {
+    const what = byTitle.get('무엇인가') ?? '';
+    expect(what).toContain('tooling/doc-harness/dh.mjs');
+    expect(what).toContain('dh-run');
+    expect(what).toContain('dh-close');
+    expect(what).toContain('63');
+    expect(what).toContain('70');
+    expect(what).toContain('ts-pnpm');
+    expect(what).toContain('AGENTS.md');
+    expect(what).toContain('.agents/skills/');
+
+    const requirements = byTitle.get('요구 사항') ?? '';
+    expect(requirements).toContain('22');
+    expect(requirements).toContain('lefthook');
+    expect(requirements).toContain('pnpm');
+    expect(requirements).toContain('Windows');
+
+    const buildInit = byTitle.get('빌드와 init') ?? '';
+    expect(buildInit).toContain('pnpm build');
+    expect(buildInit).toContain('node dist/dh.mjs init');
+    expect(buildInit).toContain('--stack none|ts-pnpm');
+    expect(buildInit).toContain('node tooling/doc-harness/dh.mjs');
+
+    const postInstall = byTitle.get('설치 뒤 할 일') ?? '';
+    expect(postInstall).toContain('pnpm install');
+    expect(postInstall).toContain('.prettierignore');
+    expect(postInstall).toContain('rulesHash');
+    expect(postInstall).toContain('lefthook install');
+    expect(postInstall).toContain('git update-index --skip-worktree');
+    expect(postInstall).toContain('CODEOWNERS');
+    expect(postInstall).toContain('gate');
+
+    const agentTrust = byTitle.get('에이전트별 신뢰 절차') ?? '';
+    expect(agentTrust).toContain('0.172.0');
+    expect(agentTrust).toContain('Hooks need review');
+    expect(agentTrust).toContain('DH_ALLOW_PROTECTED=1');
+    expect(agentTrust).toContain('e2105');
+    expect(agentTrust).toContain('앞머리 평문 배치 규칙');
+    expect(agentTrust).toContain('@AGENTS.md');
+    expect(agentTrust).toContain('AskUserQuestion');
+    expect(agentTrust).toContain('context.fileName');
+    expect(agentTrust).toContain('폴더 신뢰');
+
+    const commands = byTitle.get('명령 목록') ?? '';
+    expect(commands).toContain('policy decide');
+    expect(commands).toContain('e918');
+    expect(commands).toContain('policy amend');
+    expect(commands).toContain('change retire');
+    expect(commands).toContain('--superseded-by');
+    expect(commands).toContain('policy rekey');
+    expect(commands).toContain('stack ts-pnpm');
+    expect(commands).toContain('selftest [--on-disk]');
+    expect(commands).toContain('--version');
+
+    const workflow = byTitle.get('작업 흐름과 PR 리뷰 시점') ?? '';
+    expect(workflow).toContain('open-change-on-merge');
+    expect(workflow).toContain('change close');
+    expect(workflow).toContain('--dry-run');
+    expect(workflow).toContain('diff');
+    expect(workflow).toContain('policy rekey');
+
+    const upgrade = byTitle.get('하네스 버전 올리기') ?? '';
+    expect(upgrade).toContain('tooling/doc-harness/dh.mjs');
+    expect(upgrade).toContain('doctor --fix');
+    expect(upgrade).toContain('check');
+
+    const limits = byTitle.get('한계와 미검증 항목') ?? '';
+    expect(limits).toContain('0.172.0');
+    expect(limits).toContain('e1991');
+    expect(limits).toContain('e760');
+    expect(limits).toContain('GitHub Actions');
+    expect(limits).toContain('Windows');
+    expect(limits).toContain('CODEOWNERS');
+    expect(limits).toContain('PR 리뷰');
+    expect(limits).toContain('셸');
+  });
+
+  it('contains no personal home absolute paths across README.md, docs/**, e2e/agent-run.md, and e2e/agent-runs/**', () => {
+    const personalPathRe = /\/(?:Users|home)\//;
+    const targets = view
+      .paths()
+      .filter(
+        (filePath) =>
+          filePath === 'README.md' ||
+          filePath.startsWith('docs/') ||
+          filePath === 'e2e/agent-run.md' ||
+          filePath.startsWith('e2e/agent-runs/'),
+      );
+    expect(targets).toContain('README.md');
+    expect(targets).toContain('docs/plan.md');
+    expect(targets).toContain('e2e/agent-run.md');
+    expect(targets).toContain('e2e/agent-runs/codex-2026-12-12/README.md');
+
+    const violations: string[] = [];
+    for (const filePath of targets) {
+      const content = view.read(filePath);
+      if (personalPathRe.test(content)) {
+        violations.push(filePath);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+});
+
+describe('repository Markdown links', () => {
+  const view = diskView(repoRoot, process.env);
+
+  it('has zero broken-link and broken-anchor issues across README.md and docs/**', () => {
+    const docFiles = view.paths().filter((filePath) => isDocLinkFile(filePath));
+    expect(docFiles).toContain('README.md');
+    expect(docFiles).toContain('docs/plan.md');
+    expect(docFiles).toContain('docs/spec/layout.md');
+    expect(docFiles).toContain('docs/spec/lifecycle.md');
+    expect(docFiles).toContain('docs/spec/rules.md');
+    expect(docFiles).toContain('docs/spec/config.md');
+    expect(docFiles).toContain('docs/spec/adapters.md');
+
+    const problems = checkDocLinks(view);
+    expect(
+      problems.map(({ file, line, rule, message }) => `${file}:${String(line)} ${rule} ${message}`),
+    ).toEqual([]);
+  });
+
+  it('has zero broken-link and broken-anchor issues across skills/**', () => {
+    const skillFiles = view
+      .paths()
+      .filter((filePath) => filePath.startsWith('skills/') && filePath.endsWith('.md'));
+    expect(skillFiles).toHaveLength(7);
+
+    const mounted = overlay(view);
+    const mountedTargets = new Set<string>();
+    for (const skillFile of skillFiles) {
+      const targetPath = `.agents/${skillFile}`;
+      mounted.write(targetPath, view.read(skillFile));
+      mountedTargets.add(targetPath);
+    }
+
+    const problems = checkDocLinks(mounted, mountedTargets);
+    expect(
+      problems.map(({ file, line, rule, message }) => `${file}:${String(line)} ${rule} ${message}`),
+    ).toEqual([]);
+  });
+
+  it('has zero broken-link and broken-anchor issues across e2e agent run guides and READMEs', () => {
+    const e2eDocFiles = view
+      .paths()
+      .filter(
+        (filePath) =>
+          filePath === 'e2e/agent-run.md' ||
+          (filePath.startsWith('e2e/agent-runs/') && filePath.endsWith('/README.md')),
+      );
+    expect(e2eDocFiles).toContain('e2e/agent-run.md');
+    expect(e2eDocFiles).toContain('e2e/agent-runs/codex-2026-12-12/README.md');
+
+    expect(checkExtraDocFiles(view, e2eDocFiles)).toEqual([]);
+  });
+});

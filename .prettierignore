@@ -1,0 +1,7 @@
+*.md
+dist
+coverage
+src/embedded
+pnpm-lock.yaml
+/selftest/
+test/fixtures/schemas/gemini-settings.schema.json

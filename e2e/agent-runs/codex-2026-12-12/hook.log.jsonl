@@ -1,0 +1,14 @@
+{"ts":"2026-12-12T09:43:15.375Z","hook":"guard","agent":"codex","result":"allow"}
+{"ts":"2026-12-12T09:43:15.557Z","hook":"after-edit","agent":"codex","result":"allow"}
+{"ts":"2026-12-12T09:43:37.684Z","hook":"stop","agent":"codex","result":"allow"}
+{"ts":"2026-12-12T09:44:40.286Z","hook":"guard","agent":"codex","result":"allow"}
+{"ts":"2026-12-12T09:44:40.426Z","hook":"after-edit","agent":"codex","result":"allow"}
+{"ts":"2026-12-12T09:45:19.732Z","hook":"guard","agent":"codex","result":"allow"}
+{"ts":"2026-12-12T09:45:19.850Z","hook":"after-edit","agent":"codex","result":"allow"}
+{"ts":"2026-12-12T09:45:36.599Z","hook":"guard","agent":"codex","result":"allow"}
+{"ts":"2026-12-12T09:45:36.700Z","hook":"after-edit","agent":"codex","result":"allow"}
+{"ts":"2026-12-12T09:46:23.408Z","hook":"guard","agent":"codex","result":"allow"}
+{"ts":"2026-12-12T09:46:23.551Z","hook":"after-edit","agent":"codex","result":"allow"}
+{"ts":"2026-12-12T09:47:31.305Z","hook":"guard","agent":"codex","result":"allow"}
+{"ts":"2026-12-12T09:47:31.418Z","hook":"after-edit","agent":"codex","result":"allow"}
+{"ts":"2026-12-12T09:48:04.884Z","hook":"stop","agent":"codex","result":"allow"}

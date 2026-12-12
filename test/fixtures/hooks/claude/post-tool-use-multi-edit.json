@@ -1,0 +1,27 @@
+{
+  "_meta": {
+    "notice": "문서 기반, 실제 실행 미검증",
+    "docs": ["https://code.claude.com/docs/en/hooks"],
+    "readDate": "2026-12-11"
+  },
+  "payload": {
+    "session_id": "claude-doc-session-1",
+    "transcript_path": "/tmp/claude-transcript.jsonl",
+    "cwd": "/tmp/sample-project",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "MultiEdit",
+    "tool_input": {
+      "file_path": "docs/README.md",
+      "edits": [
+        {
+          "old_string": "# Docs",
+          "new_string": "# Docs\n\n[broken](missing.md)"
+        }
+      ]
+    },
+    "tool_response": {
+      "filePath": "docs/README.md",
+      "success": true
+    }
+  }
+}

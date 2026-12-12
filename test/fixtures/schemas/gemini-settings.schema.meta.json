@@ -1,0 +1,7 @@
+{
+  "source": "https://raw.githubusercontent.com/google-gemini/gemini-cli/35ffa2f5c33482848418bda71b8e3585b93d2d6b/schemas/settings.schema.json",
+  "repository": "google-gemini/gemini-cli",
+  "commit": "35ffa2f5c33482848418bda71b8e3585b93d2d6b",
+  "fetchedDate": "2026-12-11",
+  "upstreamSha256": "76a9a09dd97faa1f25a9b1f6fa5b98af14f1656dd4296eae9b692f66ea9bda07"
+}

@@ -1,0 +1,5 @@
+node_modules
+dist
+coverage
+src/embedded/files.ts
+.DS_Store

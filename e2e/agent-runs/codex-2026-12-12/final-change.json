@@ -1,0 +1,12 @@
+{
+  "id": "2026-12-12-add-greeting-function",
+  "title": "이름 기반 인사말 추가",
+  "createdAt": "2026-12-12",
+  "retires": [],
+  "dropped": [],
+  "result": {
+    "closedAt": "2026-12-12",
+    "enforced": ["GREET-001"],
+    "retired": []
+  }
+}
