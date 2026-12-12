@@ -167,6 +167,7 @@ pre-commit 훅은 스테이징된 내용이 아니라 작업 트리를 본다(�
 | 명령 | 하는 일 | 구현 |
 | --- | --- | --- |
 | `init <dir> [--stack none\|ts-pnpm] [--owner @핸들]` | 프로젝트 설치. 커밋하지 않는다. 거부 조건은 [lifecycle.md](lifecycle.md#init-의-거부-조건) | S3, S7 |
+| `upgrade [<dir>] [--dry-run] [--allow-downgrade]` | 기존 설치 프로젝트의 하네스 소유 파일·번들·`.claude/skills/dh-*`·`manifest.json` 을 원자 교체로 갱신(스택 보존, 다운그레이드 기본 차단, 커밋하지 않는다) | CLI |
 | `check [--fast] [--gate merge]` | 핵심 검사 63개와 그 밖의 검사. 조립은 [config.md](config.md#check-의-구성) | S1, S3 |
 | `doctor [--fix] [--strict]` | 설치 상태 검사(경로 전 세그먼트 대소문자 일치 포함). `--fix` 는 모든 대상의 상위·리프 안전성을 먼저 전수 검증한 뒤 하네스 소유 파일, `.claude/skills`([adapters.md](adapters.md#스킬-링크-d11)의 순서), `manifest.json`(마지막 기록)을 임시 파일+`renameSync` 로 원자 교체해 되돌림(대소문자 변형 리프 정규화 포함). 인자 `--` 는 사용법 오류(2) | S3, S4 |
 | `selftest [--on-disk]` | 자가 검증(D7). 규칙마다 실패 사례가 있는지도 확인. [config.md](config.md#selftest) | S1, S6 |
