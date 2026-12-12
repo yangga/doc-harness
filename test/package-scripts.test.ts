@@ -24,8 +24,8 @@ it('runs the same commands in check as the single-step scripts, in order', () =>
   const steps = (all.check ?? '').split(' && ');
   const expected = [
     'pnpm gen',
-    ...['typecheck', 'lint', 'format:check', 'test', 'build', 'smoke'].flatMap((name) =>
-      (all[name] ?? `<no ${name}>`).split(' && ').filter((step) => step !== 'pnpm gen'),
+    ...['typecheck', 'lint', 'format:check', 'test', 'build', 'smoke', 'smoke:pack'].flatMap(
+      (name) => (all[name] ?? `<no ${name}>`).split(' && ').filter((step) => step !== 'pnpm gen'),
     ),
   ];
   expect(steps).toEqual(expected);

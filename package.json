@@ -34,13 +34,14 @@
     "gen": "node scripts/gen-embedded.ts",
     "build": "pnpm gen && node scripts/build.ts",
     "smoke": "node scripts/smoke.ts",
+    "smoke:pack": "node scripts/pack-smoke.ts",
     "e2e": "pnpm build && node e2e/run.ts",
     "oracle:random": "DH_ORACLE_SEED=random vitest run --silent=false test/checks/markdown-oracle",
     "typecheck": "pnpm gen && tsc --noEmit",
     "lint": "pnpm gen && eslint .",
     "format:check": "prettier --check .",
     "test": "pnpm gen && vitest run --coverage",
-    "check": "pnpm gen && tsc --noEmit && eslint . && prettier --check . && vitest run --coverage && node scripts/build.ts && node scripts/smoke.ts"
+    "check": "pnpm gen && tsc --noEmit && eslint . && prettier --check . && vitest run --coverage && node scripts/build.ts && node scripts/smoke.ts && node scripts/pack-smoke.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
