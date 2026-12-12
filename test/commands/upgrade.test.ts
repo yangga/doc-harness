@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -535,9 +536,22 @@ describe('upgrade rejection guards', () => {
     writeFileSync(externalConfig, readFileSync(join(symlinkConfig, CONFIG_PATH)));
     unlinkSync(join(symlinkConfig, CONFIG_PATH));
     symlinkSync(externalConfig, join(symlinkConfig, CONFIG_PATH));
+    const beforeSymlinkConfig = snapshotTree(symlinkConfig);
     const res3 = execUpgrade({ cwd: symlinkConfig, env: testEnv, bundlePath: bundleV2Path });
     expect(res3.code).toBe(ExitCode.violation);
     expect(res3.err).toContain(CONFIG_PATH);
+    expect(snapshotTree(symlinkConfig)).toEqual(beforeSymlinkConfig);
+
+    const symlinkManifest = await initProject('symlink-manifest');
+    const externalManifest = join(workspace, 'external-manifest.json');
+    writeFileSync(externalManifest, readFileSync(join(symlinkManifest, MANIFEST_PATH)));
+    unlinkSync(join(symlinkManifest, MANIFEST_PATH));
+    symlinkSync(externalManifest, join(symlinkManifest, MANIFEST_PATH));
+    const beforeSymlinkManifest = snapshotTree(symlinkManifest);
+    const res4 = execUpgrade({ cwd: symlinkManifest, env: testEnv, bundlePath: bundleV2Path });
+    expect(res4.code).toBe(ExitCode.violation);
+    expect(res4.err).toContain(MANIFEST_PATH);
+    expect(snapshotTree(symlinkManifest)).toEqual(beforeSymlinkManifest);
   });
 
   it('rejects corrupted, non-object, duplicate-key, unregistered-key, missing-key, empty-string, invalid-stack, and invalid-version manifest.json', async () => {
@@ -948,29 +962,50 @@ describe('upgrade recovery, copy mode, dirty tree, symlink bundle, and system er
       manifestCommit: 'aaaa111',
       withHooks: true,
     });
+    const altPlatform: NodeJS.Platform = process.platform === 'win32' ? 'linux' : 'win32';
     unlinkSync(join(project, claudeSkillLinkPath('dh-run')));
+    const bundleDest = join(project, BUNDLE_DEST_PATH);
+    const otherSkill = claudeSkillNames().find((name) => name !== 'dh-run');
+    if (altPlatform === 'win32') {
+      chmodSync(bundleDest, 0o644);
+    } else if (otherSkill !== undefined) {
+      const otherSkillPath = join(project, claudeSkillLinkPath(otherSkill));
+      unlinkSync(otherSkillPath);
+      symlinkSync(`..\\..\\.agents\\skills\\${otherSkill}`, otherSkillPath, 'dir');
+    }
     const renameSpy = vi.fn((oldPath: string, newPath: string) => {
       renameSync(oldPath, newPath);
     });
     const symlinkSpy = vi.fn((target: string, linkPath: string) => {
       symlinkSync(target, linkPath, 'dir');
     });
+    const realpathSpy = vi.fn((p: string) => realpathSync.native(p));
+    const readdirSkillsSpy = vi.fn((dirPath: string) => readdirSync(dirPath));
 
     const res = execUpgrade({
       cwd: project,
       env: testEnv,
-      bundlePath: bundleV2Path,
-      buildInfo: { version: '0.2.0', sourceCommit: 'bbbb222' },
+      bundlePath: bundleV1Path,
+      buildInfo: { version: '0.1.0', sourceCommit: 'aaaa111' },
       hasLefthook: () => true,
-      platform: process.platform,
+      platform: altPlatform,
       symlink: symlinkSpy,
       rename: renameSpy,
-      realpath: (p) => p,
-      readdirSkills: (dirPath) => readdirSync(dirPath),
+      realpath: realpathSpy,
+      readdirSkills: readdirSkillsSpy,
     });
     expect(res.code).toBe(ExitCode.ok);
+    expect(res.err).toBe('');
     expect(renameSpy).toHaveBeenCalled();
     expect(symlinkSpy).toHaveBeenCalled();
+    expect(realpathSpy).toHaveBeenCalled();
+    expect(readdirSkillsSpy).toHaveBeenCalled();
+    if (altPlatform === 'win32') {
+      expect(res.out).not.toContain(`- ${BUNDLE_DEST_PATH}`);
+      expect(lstatSync(bundleDest).mode & 0o111).toBe(0);
+    } else if (otherSkill !== undefined) {
+      expect(res.out).toContain(`- ${claudeSkillLinkPath(otherSkill)}`);
+    }
   });
 
   it('propagates real system errors (missing git ENOENT and unexpected errors) as exit code 2 via CLI', async () => {

@@ -36,7 +36,6 @@ export interface PackedInstallResult {
   readonly buildInfo: BuildInfo;
 }
 
-const EXPECTED_PACKAGE_NAME = '@yangga/doc-harness';
 const EXPECTED_PACKED_FILES: readonly string[] = [
   'LICENSE',
   'README.md',
@@ -165,9 +164,19 @@ export function assertVendoredBundle(dhPath: string, expectedSha256: string): vo
   }
 }
 
+function readExpectedPackageName(repoRoot: string): string {
+  const pkgPath = join(repoRoot, 'package.json');
+  const parsed: unknown = JSON.parse(readFileSync(pkgPath, 'utf8'));
+  if (isRecord(parsed) && typeof parsed.name === 'string' && parsed.name !== '') {
+    return parsed.name;
+  }
+  throw new Error(`Malformed ${pkgPath}: missing non-empty string "name"`);
+}
+
 export function packAndInstallTarball(options: PackAndInstallOptions): PackedInstallResult {
   const { repoRoot, tempRoot, env } = options;
   const timeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const expectedPackageName = readExpectedPackageName(repoRoot);
 
   const packRes = spawnSync(
     'npm',
@@ -195,14 +204,17 @@ export function packAndInstallTarball(options: PackAndInstallOptions): PackedIns
   if (!isRecord(first)) {
     throw new Error(`npm pack --json first item is not an object:\n${packRes.stdout}`);
   }
-  if (first.name !== EXPECTED_PACKAGE_NAME) {
+  if (first.name !== expectedPackageName) {
     throw new Error(
-      `Expected packed package name ${EXPECTED_PACKAGE_NAME}, got ${JSON.stringify(first.name)}`,
+      `Expected packed package name ${expectedPackageName}, got ${JSON.stringify(first.name)}`,
     );
   }
   if (
     typeof first.filename !== 'string' ||
     first.filename === '' ||
+    first.filename === '.' ||
+    first.filename === '..' ||
+    !first.filename.endsWith('.tgz') ||
     basename(first.filename) !== first.filename
   ) {
     throw new Error(`npm pack --json returned invalid filename: ${JSON.stringify(first.filename)}`);
