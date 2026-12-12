@@ -1,6 +1,14 @@
 // Runs dist/dh.mjs copied alone into an empty directory (no node_modules), as a project would.
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -84,6 +92,21 @@ try {
   expectEqual('--version exit code', version.status, 0);
   expectEqual('--version output', version.stdout, `${injected.version} ${injected.sourceCommit}\n`);
 
+  const linkPath = join(dir, 'doc-harness-link');
+  symlinkSync(copy, linkPath);
+  const linkVersion = spawnSync(process.execPath, [linkPath, '--version'], {
+    cwd: dir,
+    encoding: 'utf8',
+    timeout,
+  });
+  expectEqual('symlink --version exit code', linkVersion.status, 0);
+  expectEqual('symlink --version stderr', linkVersion.stderr, '');
+  expectEqual(
+    'symlink --version output',
+    linkVersion.stdout,
+    `${injected.version} ${injected.sourceCommit}\n`,
+  );
+
   const unknown = run('no-such-command');
   expectEqual('unknown command exit code', unknown.status, 2);
 
@@ -98,7 +121,13 @@ try {
   );
   env.HOME = dir;
   env.XDG_CONFIG_HOME = join(dir, 'xdg');
-  const init = spawnSync('git', ['init', '--quiet'], { cwd: repo, env, encoding: 'utf8', timeout });
+  env.GIT_CONFIG_NOSYSTEM = '1';
+  const init = spawnSync('git', ['init', '--quiet', '-b', 'main'], {
+    cwd: repo,
+    env,
+    encoding: 'utf8',
+    timeout,
+  });
   expectEqual('git init exit code', init.status, 0);
 
   const violation = spawnSync(process.execPath, [copy, 'check', '--fast'], {
@@ -121,6 +150,6 @@ if (failures.length > 0) {
   process.exitCode = 1;
 } else {
   process.stdout.write(
-    'smoke: dist/dh.mjs ok (rules 70 lines, --version, exit codes, closed stdout, closed stderr)\n',
+    'smoke: dist/dh.mjs ok (rules 70 lines, --version, symlink, exit codes, closed stdout, closed stderr)\n',
   );
 }

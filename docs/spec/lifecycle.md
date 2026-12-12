@@ -259,3 +259,23 @@ CLI 는 registry 를 항상 이 모양으로 쓴다. 다른 영역의 항목끼�
 - git 저장소가 아니면 `git init -b <baseRef>` 를 한다.
 - 커밋하지 않고 다음 할 일을 출력한다.
 - 쓰는 파일: [layout.md](layout.md)의 프로젝트 레이아웃, 자기 자신을 복사한 `tooling/doc-harness/dh.mjs`, `config.json`, `manifest.json`, `--owner` 가 있으면 `.github/CODEOWNERS`, 세 에이전트 어댑터 파일([adapters.md](adapters.md): `CLAUDE.md`, `.claude/settings.json`, `.claude/skills/dh-*`, `.codex/hooks.json`, `.gemini/settings.json`), `--stack ts-pnpm` 이면 스택 템플릿 11개(`.github/workflows/check.yml` 대체 포함).
+
+## `upgrade` 의 동작과 거부 조건
+
+사용법: `upgrade [<dir>] [--dry-run] [--allow-downgrade]` (설치형 CLI 에서는 `doc-harness upgrade [<dir>] ...` 또는 `npx @yangga/doc-harness@latest upgrade [<dir>] ...`).
+
+- **인자 규칙:** 위치 인자 `<dir>` 은 선택이다(생략 시 현재 작업 디렉터리 `cwd` 가 속한 git 작업 트리 최상위를 대상으로 한다). 위치 인자가 2개 이상이거나, 빈 문자열(`""`)이거나, 정의하지 않은 옵션·중복 플래그가 들어오면 사용법을 stderr 로 내고 종료 코드 `2` 로 끝난다.
+- **사전 가드(거부 조건 — 디스크 무변경, stderr 출력, 종료 코드 `1`):** 아래 조건 중 하나라도 어기면 디스크를 바꾸지 않고 이유를 stderr 로 출력해 종료 코드 `1` 로 끝난다. 반면 git 실행 파일 부재(`ENOENT`), `safe.directory` 거부, 파일 시스템 권한 오류 등 진짜 시스템 오류와 사용법 오류는 종료 코드 `2` 다.
+  - `<dir>` 을 명시했을 때 대상 경로가 없거나, 디렉터리가 아니거나, 심볼릭 링크이거나, 상위 경로에 비디렉터리(`ENOTDIR`)·깨진 심볼릭 링크(`ENOENT`)·순환 심볼릭 링크(`ELOOP`)가 있음.
+  - `LC_ALL=C`·`LANG=C`·`LANGUAGE=C` 환경의 `git rev-parse --show-toplevel --show-prefix` 가 git 저장소 아님(`not a git repository`) 또는 `.git` 내부·bare 저장소(`must be run in a work tree`)를 반환함, `<dir>` 을 명시했는데 저장소 루트가 아닌 하위 디렉터리임(`prefix !== ''`), 또는 대상 저장소 루트의 `.git`(대소문자 무시)이 심볼릭 링크임.
+  - `tooling/doc-harness/manifest.json` 또는 `tooling/doc-harness/config.json` 이 저장소 루트 아래 일반 파일(전 세그먼트 대소문자 일치·비심볼릭·저장소 루트 내부)로 존재하지 않음(미초기화 저장소).
+  - `tooling/doc-harness/manifest.json` 엄격 파싱(`parseJson`) 실패: JSON 구문 오류, 최상위가 JSON 객체가 아님, 허용 4키(`version`, `sourceCommit`, `stack`, `dhSha256`) 외 미등록 키 또는 중복 키 존재, `version`·`sourceCommit`·`dhSha256` 이 비어 있지 않은 문자열이 아님, `stack` 이 `"none"` 또는 `"ts-pnpm"` 이 아님, `version` 이 `"0.0.0-dev"` 도 유효한 SemVer 2.0.0 형식도 아님([config.md](config.md#manifestjson)).
+  - SemVer 2.0.0 다운그레이드 차단: 실행 중인 번들과 설치된 `manifest.json` 의 `version` 이 모두 비교 가능한 SemVer 2.0.0(`0.0.0-dev` 제외, `+build` 메타데이터 무시, 정식 > prerelease, 숫자 식별자 < 비숫자 식별자)이고 실행 버전 < 설치 버전인데 `--allow-downgrade` 를 지정하지 않음.
+  - Phase 1 사전 경로 안전성 검증(`HarnessSyncValidationError`) 실패: 쓰기 대상의 상위 경로 대소문자 불일치·심볼릭 링크·비디렉터리, 파일 자리의 디렉터리/특수 파일 충돌, 저장소 루트 탈출 등.
+- **`--dry-run`:** 사전 가드와 Phase 1 경로 안전성 검증을 통과한 뒤 디스크를 수정하지 않고 사후 `doctor` 도 실행하지 않는다. 변경 예정 항목이 없으면 stdout 에 `이미 최신 상태다 (<version> <sourceCommit>)` 를 출력하고(프로젝트 내부 `tooling/doc-harness/dh.mjs` 자기 번들을 직접 실행한 경우 `npx @yangga/doc-harness@latest upgrade` 안내 1줄 추가), 변경 예정 항목이 있으면 전후 버전·커밋·스택 요약(`upgrade 미리보기 (디스크 무변경)`)과 변경 예정 상대 경로 목록을 stdout 에 출력한 뒤 종료 코드 `0` 으로 끝난다.
+- **비-`--dry-run` 실행:**
+  - 변경 항목이 있으면 임시 파일 + `renameSync` 원자 교체로 하네스 소유 파일(`.agents/skills/dh-*/**`, `docs/policies/_template/**`, `tooling/doc-harness/dh.mjs` 실행 권한 `0o755`), `.claude/skills/dh-*`(기존 심볼릭 링크 또는 복사 모드 보존 및 대소문자 변형 정리), `tooling/doc-harness/manifest.json`(항상 마지막 기록, 기존 `stack` 값 보존)을 갱신하고 stdout 에 갱신된 파일 목록과 다음 할 일(`git diff`, `node tooling/doc-harness/dh.mjs check`, 커밋)을 출력한다. 커밋은 자동으로 하지 않는다.
+  - 변경 항목이 없으면 디스크를 건드리지 않고 stdout 에 `이미 최신 상태다 (<version> <sourceCommit>)` 를 출력한다(자기 번들 실행 시 안내 1줄 추가).
+  - **사후 `doctor` 일관 검증:** 변경 여부(`hasChanges`)와 무관하게 항상 `runDoctor({ fix: false })` 를 실행해 진단 문제를 stderr 로 출력한다. 오류가 없으면 `0`(`doctor-git-hooks` 경고만 있는 경우 포함), 오류가 있으면 `1` 로 끝나므로 1차 실행과 2차 재실행의 진단 결과와 종료 코드가 항상 일치한다.
+  - 작업 트리가 dirty 여도 차단하지 않으며, 프로젝트 소유 파일(`config.json`, `AGENTS.md`, `CLAUDE.md`, 에이전트 훅 설정, `lefthook.yml`, `.github/**`, `.gitattributes`, `.gitignore`, 문서·정책·변경·용어집·코드)은 변경하지 않는다.
+- **범위 경계:** 현재 실행 중인 번들의 `harnessOwnedFiles()` 에 대한 추가·덮어쓰기(및 `dh.mjs`·`.claude/skills/dh-*`·`manifest.json` 동기화)만 수행하며, 과거 버전에서 폐지된 구 하네스 소유 파일은 자동으로 삭제하지 않는다.

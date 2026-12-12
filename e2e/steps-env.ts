@@ -267,7 +267,7 @@ export function runEnvSteps(ctx: E2eContext): void {
   // 3-8: bare remote push, normal clone, core.symlinks=false clone + doctor --fix
   runStep('3-8', 'bare remote push, normal clone, and core.symlinks=false doctor --fix', () => {
     mkdirSync(bareRemoteDir, { recursive: true });
-    git(ctx, bareRemoteDir, ['init', '--bare']);
+    git(ctx, bareRemoteDir, ['init', '--bare', '-b', 'main']);
 
     git(ctx, projectDir, ['checkout', 'main']);
     git(ctx, projectDir, ['remote', 'add', 'origin', bareRemoteDir]);

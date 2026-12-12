@@ -930,7 +930,7 @@ describe('init command', () => {
 
     const bareRepo = join(workspace, 'bare.git');
     mkdirSync(bareRepo);
-    git(bareRepo, 'init', '--bare', '-q');
+    git(bareRepo, 'init', '--bare', '-q', '-b', 'main');
     const insideBare = join(bareRepo, 'subproj');
     const bareRes = await runCli(workspace, ['init', insideBare]);
     expect(bareRes.code).toBe(ExitCode.violation);

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { run } from './cli.ts';
@@ -31,7 +31,7 @@ try {
     stdout: (text) => process.stdout.write(text),
     stderr: (text) => process.stderr.write(text),
     stdin: () => readFileSync(0, 'utf8'),
-    bundlePath: fileURLToPath(import.meta.url),
+    bundlePath: realpathSync.native(fileURLToPath(import.meta.url)),
   });
 } catch (error) {
   fail(error);

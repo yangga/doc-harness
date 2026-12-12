@@ -45,14 +45,38 @@ pnpm check
 DH_E2E_REQUIRE_LEFTHOOK=1 pnpm e2e
 ```
 
-- `pnpm install` 은 `postinstall` 로 `scripts/gen-embedded.ts` 를 실행해 내장 모듈을 생성한다.
+- `pnpm install` 은 `prepare` 스크립트(`postinstall` 대체)로 `scripts/gen-embedded.ts` 를 실행해 내장 모듈을 생성한다. 소비자 npm 패키지 설치에서는 실행되지 않는다.
 - `pnpm build` 는 런타임 의존성 없는 단일 ESM 번들 `dist/dh.mjs` 를 만든다.
-- `pnpm check` 는 생성·타입 검사·린트·포맷 검사·단위 테스트(커버리지 포함)·빌드·독립 번들 스모크까지 한 번에 실행한다.
-- `DH_E2E_REQUIRE_LEFTHOOK=1 pnpm e2e` 는 `dist/dh.mjs` 를 빌드한 뒤 격리 복사본으로 3-1 ~ 3-12 전 과정(수명 주기·병합 게이트·훅·bare 원격/분리 HEAD CI 조건·worktree·lefthook·`ts-pnpm` 실도구)을 검증한다.
+- `pnpm check` 는 생성·타입 검사·린트·포맷 검사·단위 테스트(커버리지 포함)·빌드·독립 번들 스모크(`smoke`)·`npm pack` 오프라인 격리 설치 스모크(`pack-smoke`)까지 한 번에 실행한다.
+- `DH_E2E_REQUIRE_LEFTHOOK=1 pnpm e2e` 는 `dist/dh.mjs` 를 빌드한 뒤 격리 복사본으로 3-1 ~ 3-13 전 과정(수명 주기·병합 게이트·훅·bare 원격/분리 HEAD CI 조건·worktree·lefthook·`ts-pnpm` 실도구·설치형 CLI `npm pack`/`init`/`upgrade`)을 검증한다.
+
+### 설치형 CLI 사용 (npm / npx)
+
+원본 저장소를 직접 복제·빌드하지 않고 npm 패키지 `@yangga/doc-harness` (MIT 라이선스, [LICENSE](LICENSE), 현재 `package.json` 버전 `0.1.0`)로 새 프로젝트 초기화(`init`)와 기존 설치 프로젝트 갱신(`upgrade`)을 실행할 수 있다.
+
+```sh
+# 일회성 실행 (npx)
+npx @yangga/doc-harness init <dir> [--stack none|ts-pnpm] [--owner @핸들]
+npx @yangga/doc-harness@latest upgrade
+
+# 전역 설치 후 바이너리(doc-harness) 실행
+npm i -g @yangga/doc-harness
+doc-harness --version
+doc-harness init <dir> [--stack none|ts-pnpm] [--owner @핸들]
+doc-harness upgrade
+```
+
+- **원본 저장소 배포 및 최초 1회 npm 부트스트랩:** 신규 패키지 최초 배포 시에는 OIDC Trusted Publishing 등록 전에 먼저 패키지가 npm 레지스트리에 존재해야 한다. 따라서 최초 1회는 로컬 인증(`npm login` 또는 일회성 Granular Token)으로 `pnpm check` 통과 및 임시 디렉터리 `npm pack` 생성 후 `npm publish <tarball> --access public` 으로 배포한다. 이어 npmjs.com 패키지 설정에서 GitHub Actions OIDC Trusted Publisher 를 등록하면, 이후 릴리스부터는 `v<version>` 태그 푸시로 자동 검증·릴리스를 수행할 수 있다.
 
 ### 새 프로젝트에 설치 (`init`)
 
 ```sh
+# 설치형 CLI (권장)
+npx @yangga/doc-harness init <dir> [--stack none|ts-pnpm] [--owner @핸들]
+# 또는 전역 설치 후:
+doc-harness init <dir> [--stack none|ts-pnpm] [--owner @핸들]
+
+# 원본 저장소 로컬 빌드 직접 실행
 node dist/dh.mjs init <dir> [--stack none|ts-pnpm] [--owner @핸들]
 ```
 
@@ -67,7 +91,7 @@ node dist/dh.mjs init <dir> [--stack none|ts-pnpm] [--owner @핸들]
 
 ### 설치 후 호출 문자열 규칙
 
-설치된 프로젝트에서는 `dh` 를 전역 `PATH` 에 설치하지 않는다. 스킬·문서·`lefthook.yml`·CI·터미널 모두 저장소 루트에서 다음 전체 문자열로 실행한다([docs/spec/layout.md](docs/spec/layout.md#호출-문자열)).
+설치형 CLI(`doc-harness`, `npx @yangga/doc-harness`)는 새 프로젝트 `init` 과 기존 프로젝트 `upgrade` 용도다. 설치된 프로젝트에서는 `dh` 를 전역 `PATH` 에 설치하지 않으며, 스킬·문서·`lefthook.yml`·CI·터미널의 일상 명령은 모두 저장소 루트에서 벤더링된 번들 전체 문자열로 실행한다([docs/spec/layout.md](docs/spec/layout.md#호출-문자열)).
 
 ```sh
 node tooling/doc-harness/dh.mjs <명령>
@@ -139,11 +163,12 @@ node tooling/doc-harness/dh.mjs <명령>
 
 ### 전체 CLI 명령
 
-설치 전 `init` 은 `node dist/dh.mjs init ...` 로 실행하고, 설치된 프로젝트에서는 모든 명령을 `node tooling/doc-harness/dh.mjs <명령>` 으로 실행한다.
+프로젝트 설치(`init`)와 하네스 갱신(`upgrade`)은 설치형 CLI(`doc-harness` 또는 `npx @yangga/doc-harness`, 로컬 빌드 시 `node dist/dh.mjs`)로 실행하고, 설치된 프로젝트에서는 일상 명령을 `node tooling/doc-harness/dh.mjs <명령>` 으로 실행한다.
 
 | 명령 | 하는 일 |
 | --- | --- |
-| `node dist/dh.mjs init <dir> [--stack none\|ts-pnpm] [--owner @핸들]` | 새 프로젝트에 하네스 파일·번들·어댑터 설치(커밋하지 않음) |
+| `doc-harness init <dir> [--stack none\|ts-pnpm] [--owner @핸들]` (또는 `npx @yangga/doc-harness init ...`, `node dist/dh.mjs init ...`) | 새 프로젝트에 하네스 파일·번들·어댑터 설치(커밋하지 않음) |
+| `doc-harness upgrade [<dir>] [--dry-run] [--allow-downgrade]` (또는 `npx @yangga/doc-harness@latest upgrade`) | 기존 설치 프로젝트의 하네스 소유 파일·번들·`.claude/skills/dh-*`·`manifest.json` 을 원자 교체로 갱신(스택 보존, 다운그레이드 기본 차단, 커밋하지 않음; [docs/spec/lifecycle.md](docs/spec/lifecycle.md#upgrade-의-동작과-거부-조건)) |
 | `node tooling/doc-harness/dh.mjs check [--fast] [--gate merge]` | 핵심 검사 63개 실행(`--fast` 없으면 `doctor`·`selftest`·전체 `config.checks`, `--fast` 면 `fast: true` 만; `--gate merge` 는 열린 변경 차단) |
 | `node tooling/doc-harness/dh.mjs doctor [--fix] [--strict]` | Node 버전·하네스 소유 파일·필수 어댑터·`AGENTS.md` 크기·git 훅 점검(`--fix` 로 하네스 파일 복구, `--strict` 는 경고도 실패) |
 | `node tooling/doc-harness/dh.mjs selftest [--on-disk]` | 번들 층 63개 규칙 덮개 + 프로젝트 층 탐침 자가 검증(`--on-disk` 는 임시 git 저장소 실제 프로세스 실행) |
@@ -213,7 +238,35 @@ node tooling/doc-harness/dh.mjs <명령>
 
 ## 하네스 버전 올리기
 
-v1 에는 별도의 `upgrade` 명령이 없으며 다음 수동 절차로 올린다.
+### 설치형 CLI 로 올리기 (`upgrade`, 권장)
+
+설치형 CLI(`@yangga/doc-harness`)의 `upgrade` 명령으로 하네스 소유 파일(`.agents/skills/dh-*/**`, `docs/policies/_template/**`, `.claude/skills/dh-*`), 번들(`tooling/doc-harness/dh.mjs`), `tooling/doc-harness/manifest.json` 을 한 번에 원자 교체한다. 기존 `manifest.json` 의 `stack` 값과 프로젝트 소유 파일은 보존되며, SemVer 다운그레이드는 기본 차단된다(의도한 다운그레이드만 `--allow-downgrade` 지정).
+
+1. 필요하면 `--dry-run` 으로 변경 예정 파일만 먼저 확인한다(디스크 무변경).
+
+   ```sh
+   npx @yangga/doc-harness@latest upgrade --dry-run
+   # 또는 전역 설치 후:
+   doc-harness upgrade --dry-run
+   ```
+
+2. 저장소 루트에서 업그레이드를 실행한다(사후 `doctor` 검증이 자동으로 함께 돈다).
+
+   ```sh
+   npx @yangga/doc-harness@latest upgrade
+   # 또는 전역 설치 후:
+   doc-harness upgrade
+   ```
+
+3. 전체 검사를 실행하고 변경 diff 를 확인한 뒤 커밋한다.
+
+   ```sh
+   node tooling/doc-harness/dh.mjs check
+   ```
+
+### 오프라인 / 로컬 빌드 수동 절차
+
+오프라인 환경이거나 원본 저장소에서 직접 빌드한 번들을 적용할 때는 다음 수동 절차를 사용한다.
 
 1. 새 버전의 원본 저장소에서 `pnpm build` 를 실행해 만든 `dist/dh.mjs` 를 대상 프로젝트의 `tooling/doc-harness/dh.mjs` 에 덮어쓴다.
 2. 대상 프로젝트 루트에서 `doctor --fix` 를 실행해 하네스 소유 파일(`.agents/skills/dh-*/**`, `docs/policies/_template/**`, `.claude/skills/dh-*`, `tooling/doc-harness/manifest.json` — 기존 `stack` 값은 보존됨)을 새 번들 기준으로 맞춘다.
@@ -237,7 +290,7 @@ v1 에는 별도의 `upgrade` 명령이 없으며 다음 수동 절차로 올린
 | **Codex CLI (`0.172.0`)** | **실제 실행 검증 완료** | S4 보호 경로 가드 실측([codex-s4-guard-2026-12-11](e2e/agent-runs/codex-s4-guard-2026-12-11/README.md)), S5 7개 스킬 헤드리스 발견([codex-s5-skills-2026-12-12](e2e/agent-runs/codex-s5-skills-2026-12-12/README.md)), S6 `dh-run` 전 과정 2턴 실행((a)~(f) 전 항목 합격, [agent-run.md](e2e/agent-run.md)·[codex-2026-12-12](e2e/agent-runs/codex-2026-12-12/README.md)). |
 | **Claude Code (`2.1.337`)** | **문서 기반, 실제 실행 미검증** | `2026-12-11` 오너 결정(`item 53` `e1991`, S4~S6 공통). 공식 문서 기반 픽스처(`test/fixtures/hooks/claude/`), 단위 테스트, `.claude/settings.json` 명령 문자열 `sh -c` 실행만 자동 검증. **미검증**: 실제 훅 stdin 덤프, `.claude/skills/dh-*` 스킬 발견, 대화형 `permissionDecision: "ask"` 및 헤드리스 `-p` 거부 동작, 환경 변수 전달(`CLAUDE_PROJECT_DIR`, `DH_ALLOW_PROTECTED`). |
 | **Gemini CLI** | **문서 기반, 실제 실행 미검증** | `2026-12-06` 오너 결정 3(`item 45` `e760`). 공식 스키마(`test/fixtures/schemas/gemini-settings.schema.json`), 문서 기반 픽스처(`test/fixtures/hooks/gemini/`), 단위 테스트, `.gemini/settings.json` 명령 문자열 `sh -c` 실행만 자동 검증. **미검증**: `.agents/skills` 스킬 발견, 실제 훅 실행과 차단, 폴더 신뢰 기본값, 환경 변수 전달(`GEMINI_PROJECT_DIR`, `DH_ALLOW_PROTECTED`). |
-| **GitHub Actions 원격 실행** | **원격 러너 실제 실행 미검증** | 원격 저장소가 없어 GitHub Actions 원격 러너 실행 자체는 미검증. 대신 `pnpm e2e` 3-8·3-9·3-10 단계에서 로컬 bare 원격 + 분리 HEAD + `CI=true`·`GITHUB_BASE_REF` 조합으로 동등한 git·명령 조건을 검증했다. |
+| **GitHub Actions 원격 실행** | **원격 러너 실제 실행 미검증** | 공개 원격 저장소는 존재하나 GitHub Actions 원격 러너 실제 실행 확인 전까지 미검증. 대신 `pnpm e2e` 3-8·3-9·3-10 단계에서 로컬 bare 원격 + 분리 HEAD + `CI=true`·`GITHUB_BASE_REF` 조합으로 동등한 git·명령 조건을 검증했다. |
 | **Windows** | **미지원·미검증** | 경로 정규화와 `.claude/skills` 복사 대체는 단위 테스트 수준으로 구현했으나 Windows 실환경 검증은 하지 않았다. 셸 기반 에이전트 훅 명령(`sh`, `$VAR`, `$(...)`)은 Windows 를 지원하지 않는다. |
 
 ### 도구적 한계와 운영 권고

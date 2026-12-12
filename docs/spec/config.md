@@ -93,7 +93,7 @@ Prettier CLI 는 기본적으로 현재 작업 디렉터리(`cwd`)의 `.prettier
 
 ## manifest.json
 
-`init` 이 쓰고 `doctor --fix` 가 다시 쓴다. 2칸 들여쓰기 JSON, 파일 끝에 줄바꿈 하나. 아래 값은 모양을 보이는 예시다.
+`init` 이 쓰고 `upgrade` 와 `doctor --fix` 가 다시 쓴다. 2칸 들여쓰기 JSON, 파일 끝에 줄바꿈 하나. 아래 값은 모양을 보이는 예시다.
 
 ```json
 {
@@ -113,6 +113,8 @@ Prettier CLI 는 기본적으로 현재 작업 디렉터리(`cwd`)의 `.prettier
 
 `doctor` 의 비교: `manifest.json` 은 허용된 4개 키(`version`, `sourceCommit`, `stack`, `dhSha256`)만 중복 없이 가져야 한다(중복·미등록 키나 JSON 형식 오류는 `doctor-harness-file-changed`). `version` 과 `sourceCommit` 은 실행 중인 번들의 주입값과, `dhSha256` 은 실행 중인 번들 파일의 SHA-256 과 대조한다. `stack` 은 실행 중인 번들 값과 대조하지 않지만 허용값(`none` 또는 `ts-pnpm`)인지 검증한다. 하나라도 어긋나면 `doctor-harness-file-changed` 를 내고 `doctor --fix` 가 manifest 를 다시 쓴다.
 
+`upgrade` 의 계약: `upgrade` 는 실행 전 `manifest.json` 을 `parseJson` 으로 엄격 파싱해 허용 4키 외 미등록 키·중복 키, 빈 문자열, 허용되지 않은 `stack`(`none`·`ts-pnpm` 외), 유효하지 않은 `version`(`0.0.0-dev` 또는 SemVer 2.0.0 이 아님)이 있으면 폴백하지 않고 디스크 무변경·종료 코드 `1` 로 거부한다([lifecycle.md](lifecycle.md#upgrade-의-동작과-거부-조건)). 검증 통과 후에는 기존 `stack` 값을 그대로 보존한 채 하네스 소유 파일·번들·`.claude/skills/dh-*` 를 임시 파일+`renameSync` 로 원자 교체하고 `manifest.json` 을 항상 마지막에 기록한다. 이때 현재 번들의 `harnessOwnedFiles()` 에 대한 추가·덮어쓰기만 수행하며 폐지된 구 하네스 소유 파일은 자동 삭제하지 않는다.
+
 한계: `dh.mjs` 를 고치면 검사 주체도 바뀌므로 의도적 변조는 잡지 못한다. `dhSha256` 도 같은 저장소 안의 파일이라 함께 고칠 수 있다. 가드와 CODEOWNERS, PR 리뷰에 맡긴다([D3](../plan.md#주요-결정)).
 
 ## 빌드 때 주입하는 값
@@ -127,8 +129,8 @@ Prettier CLI 는 기본적으로 현재 작업 디렉터리(`cwd`)의 `.prettier
 - 원본 저장소 루트가 커밋이 있는 git 저장소의 최상위가 아니면(`git archive` 사본, 커밋 0개, 다른 저장소 안에 푼 사본) `pnpm build` 는 이유를 적고 실패한다. 바깥 저장소의 `HEAD` 를 기록하지 않는다.
 - `src/build-info.ts` 의 `version`, `sourceCommit` 이 이 값을 내보낸다. `dh --version` 이 `<version> <sourceCommit>` 한 줄로 출력한다. 상수가 정의되어 있지 않으면(번들하지 않은 소스를 직접 실행하거나 vitest 에서 돌릴 때) 둘 다 `0.0.0-dev` 다.
 - 번들 파일은 `#!/usr/bin/env node` 로 시작하는 ESM 이고 UTF-8 로 쓴다(esbuild `charset: 'utf8'`, 한글을 `\uXXXX` 로 바꾸지 않는다). `scripts/gen-embedded.ts` 가 만드는 `src/embedded/files.ts` 에 스킬·템플릿·스택 파일(S1 부터 자가 검증 표본도)이 문자열로 들어 있어 `node_modules` 없이 동작한다.
-- `pnpm check` 의 마지막 단계 `scripts/smoke.ts` 가 `dist/dh.mjs` 만 빈 임시 폴더에 복사해(`node_modules` 없음) shebang, 실행 권한, `rules` 70줄·종료 코드 0, `--version` 이 빌드가 주입한 값(`pnpm build` 가 `dist/build-info.json` 에 함께 적는다)과 같은지, 모르는 명령의 종료 코드 2, stdout 을 먼저 닫아도(EPIPE) `rules` 가 0 으로 끝나고 stderr 가 비는지, 빈 git 저장소에서 `check --fast` 가 위반으로 1 을 내는 것(stderr 에 문제 줄)과 stderr 를 먼저 닫아도 1 로 끝나고 stdout 이 비는지를 확인한다. 실행마다 timeout 은 10초다.
-- `init` 이 복사할 번들 경로는 `Io.bundlePath`(진입점이 `import.meta.url` 에서 정한다)이고 테스트에서 주입할 수 있다.
+- `pnpm check` 의 번들 스모크 `scripts/smoke.ts` 가 `dist/dh.mjs` 만 빈 임시 폴더에 복사해(`node_modules` 없음) shebang, 실행 권한, 심볼릭 링크 경유 실행, `rules` 70줄·종료 코드 0, `--version` 이 빌드가 주입한 값(`pnpm build` 가 `dist/build-info.json` 에 함께 적는다)과 같은지, 모르는 명령의 종료 코드 2, stdout 을 먼저 닫아도(EPIPE) `rules` 가 0 으로 끝나고 stderr 가 비는지, 빈 git 저장소에서 `check --fast` 가 위반으로 1 을 내는 것(stderr 에 문제 줄)과 stderr 를 먼저 닫아도 1 로 끝나고 stdout 이 비는지를 확인한다(`scripts/smoke.ts` 실행마다 timeout 은 10초다). 이어 마지막 단계 `scripts/pack-smoke.ts` 가 `npm pack` tarball 화이트리스트·`postinstall` 부재·격리 오프라인 `npm install -g` + `doc-harness` 실행을 확인한다(`scripts/pack-smoke.ts` 실행마다 기본 timeout 은 60초다).
+- `init` 과 `upgrade` 가 복사할 번들 경로는 `Io.bundlePath`(진입점이 `realpathSync.native(fileURLToPath(import.meta.url))` 로 정규화한다)이고 테스트에서 주입할 수 있다.
 
 ## 기준 registry 찾기
 

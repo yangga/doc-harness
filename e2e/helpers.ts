@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertNoAncestorNodeModules } from '../scripts/pack-smoke.ts';
 
 export interface CommandResult {
   readonly status: number | null;
@@ -37,6 +38,7 @@ export interface E2eContext {
   readonly lefthookCloneDir: string;
   readonly worktreeDir: string;
   readonly tsPnpmDir: string;
+  readonly installableRoot: string;
   readonly realEnv: Readonly<NodeJS.ProcessEnv>;
 }
 
@@ -156,18 +158,6 @@ export function assertNotContains(text: string, substring: string, label: string
   }
 }
 
-function assertNoAncestorNodeModules(dir: string): void {
-  let current = realpathSync.native(dir);
-  for (;;) {
-    if (existsSync(join(current, 'node_modules'))) {
-      throw new Error(`Isolated temp directory has node_modules in ancestor chain: ${current}`);
-    }
-    const parent = dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-}
-
 export function createE2eContext(): E2eContext {
   const repoRoot = fileURLToPath(new URL('..', import.meta.url));
   const distBundle = join(repoRoot, 'dist', 'dh.mjs');
@@ -204,6 +194,7 @@ export function createE2eContext(): E2eContext {
       lefthookCloneDir: join(tempRoot, 'clone-lefthook'),
       worktreeDir: join(tempRoot, 'worktree-lefthook'),
       tsPnpmDir: join(tempRoot, 'project-ts-pnpm'),
+      installableRoot: join(tempRoot, 'installable'),
       realEnv: { ...process.env },
     };
   } catch (error) {
@@ -241,6 +232,7 @@ export function isolatedEnv(
   const env = stripGitAndHarnessVars(ctx.realEnv);
   env.HOME = ctx.isolatedHome;
   env.XDG_CONFIG_HOME = ctx.isolatedXdg;
+  env.GIT_CONFIG_NOSYSTEM = '1';
   for (const [key, value] of Object.entries(extra)) {
     if (value === undefined) {
       Reflect.deleteProperty(env, key);

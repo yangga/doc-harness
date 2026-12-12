@@ -10,6 +10,7 @@ import { policyCommand } from './commands/policy.ts';
 import { rulesCommand } from './commands/rules.ts';
 import { selftestCommand } from './commands/selftest.ts';
 import { stackCommand } from './commands/stack.ts';
+import { upgradeCommand } from './commands/upgrade.ts';
 
 export { ExitCode, type CommandHandler, type CommandTable, type Io } from './command.ts';
 
@@ -24,6 +25,7 @@ const commands: CommandTable = {
   rules: rulesCommand,
   selftest: selftestCommand,
   stack: stackCommand,
+  upgrade: upgradeCommand,
 };
 
 export async function dispatch(
