@@ -5,24 +5,32 @@ on:
     tags:
       - 'v*'
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      id-token: write
+      contents: read
     defaults:
       run:
         shell: bash
+    outputs:
+      package_name: ${{ steps.meta.outputs.package_name }}
+      version: ${{ steps.meta.outputs.version }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      tarball: ${{ steps.pack.outputs.tarball }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           cache: pnpm
@@ -39,6 +47,9 @@ jobs:
 
             const tag = process.env.GITHUB_REF_NAME ?? "";
             const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+            if (typeof pkg.name !== "string" || pkg.name.length === 0 || /[\r\n]/.test(pkg.name)) {
+              throw new Error(`Invalid package.json name: ${JSON.stringify(pkg.name)}`);
+            }
             if (typeof pkg.version !== "string" || pkg.version.length === 0 || /[\r\n]/.test(pkg.version)) {
               throw new Error(`Invalid package.json version: ${JSON.stringify(pkg.version)}`);
             }
@@ -53,7 +64,7 @@ jobs:
             }
             appendFileSync(
               outputPath,
-              `tag=${tag}\nversion=${pkg.version}\nis_prerelease=${String(isPrerelease)}\n`,
+              `tag=${tag}\npackage_name=${pkg.name}\nversion=${pkg.version}\nis_prerelease=${String(isPrerelease)}\n`,
               "utf8",
             );
           '
@@ -61,13 +72,18 @@ jobs:
         run: |
           set -euo pipefail
           npm install --no-save -g lefthook@2.3.1
-      - name: Run check and E2E
+      - name: Run check
         run: |
           set -euo pipefail
-          pnpm check && DH_E2E_REQUIRE_LEFTHOOK=1 pnpm e2e
-      - name: Pack and verify release artifacts
+          pnpm check
+      - name: Run E2E
+        run: |
+          set -euo pipefail
+          DH_E2E_REQUIRE_LEFTHOOK=1 pnpm e2e
+      - name: Pack, verify, and stage release artifacts
         id: pack
         env:
+          EXPECTED_PACKAGE_NAME: ${{ steps.meta.outputs.package_name }}
           EXPECTED_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
@@ -77,9 +93,11 @@ jobs:
             import { basename, join } from "node:path";
 
             const runnerTemp = process.env.RUNNER_TEMP ?? "";
+            const expectedPackageName = process.env.EXPECTED_PACKAGE_NAME ?? "";
             const expectedVersion = process.env.EXPECTED_VERSION ?? "";
             const outputPath = process.env.GITHUB_OUTPUT ?? "";
             if (!runnerTemp) throw new Error("RUNNER_TEMP is not set");
+            if (!expectedPackageName) throw new Error("EXPECTED_PACKAGE_NAME is not set");
             if (!outputPath) throw new Error("GITHUB_OUTPUT is not set");
 
             const parsed = JSON.parse(readFileSync(join(runnerTemp, "pack.json"), "utf8"));
@@ -87,8 +105,10 @@ jobs:
               throw new Error("Expected a single pack entry from npm pack --json");
             }
             const entry = parsed[0];
-            if (entry.name !== "@yangga/doc-harness") {
-              throw new Error(`Unexpected package name: ${JSON.stringify(entry.name)}`);
+            if (entry.name !== expectedPackageName) {
+              throw new Error(
+                `Unexpected package name: expected ${expectedPackageName}, got ${JSON.stringify(entry.name)}`,
+              );
             }
             if (entry.version !== expectedVersion) {
               throw new Error(
@@ -98,6 +118,9 @@ jobs:
             if (
               typeof entry.filename !== "string" ||
               entry.filename.length === 0 ||
+              entry.filename === "." ||
+              entry.filename === ".." ||
+              !entry.filename.endsWith(".tgz") ||
               basename(entry.filename) !== entry.filename ||
               /[\r\n]/.test(entry.filename)
             ) {
@@ -123,30 +146,140 @@ jobs:
 
             appendFileSync(outputPath, `tarball=${entry.filename}\n`, "utf8");
           '
-          shasum -a 256 dist/dh.mjs > "$RUNNER_TEMP/dh.mjs.sha256"
-      - name: Create GitHub Release
+          (cd dist && shasum -a 256 dh.mjs) > "$RUNNER_TEMP/dh.mjs.sha256"
+          (cd dist && shasum -a 256 -c "$RUNNER_TEMP/dh.mjs.sha256")
+          tarball="$(node --input-type=module -e 'import { readFileSync } from "node:fs"; console.log(JSON.parse(readFileSync(process.argv[1], "utf8"))[0].filename);' "$RUNNER_TEMP/pack.json")"
+          rm -rf "$RUNNER_TEMP/release-assets"
+          mkdir -p "$RUNNER_TEMP/release-assets"
+          cp dist/dh.mjs "$RUNNER_TEMP/release-assets/dh.mjs"
+          cp "$RUNNER_TEMP/dh.mjs.sha256" "$RUNNER_TEMP/release-assets/dh.mjs.sha256"
+          cp "$RUNNER_TEMP/$tarball" "$RUNNER_TEMP/release-assets/$tarball"
+          (cd "$RUNNER_TEMP/release-assets" && shasum -a 256 -c dh.mjs.sha256)
+      - name: Upload verified release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/release-assets
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Download verified release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/release-assets
+      - name: Verify downloaded release artifacts
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
-          TARBALL: ${{ steps.pack.outputs.tarball }}
+          PACKAGE_NAME: ${{ needs.build.outputs.package_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          TARBALL: ${{ needs.build.outputs.tarball }}
+          ASSETS_DIR: ${{ runner.temp }}/release-assets
         run: |
           set -euo pipefail
-          args=(--verify-tag --generate-notes)
-          if [[ "$IS_PRERELEASE" == "true" ]]; then
-            args+=(--prerelease)
-          fi
-          gh release create "$GITHUB_REF_NAME" "${args[@]}" \
-            dist/dh.mjs \
-            "$RUNNER_TEMP/dh.mjs.sha256" \
-            "$RUNNER_TEMP/$TARBALL"
+          node --input-type=module -e '
+            import { lstatSync, readdirSync } from "node:fs";
+            import { basename, join } from "node:path";
+
+            const pkgName = process.env.PACKAGE_NAME ?? "";
+            const version = process.env.VERSION ?? "";
+            const tarball = process.env.TARBALL ?? "";
+            const assetsDir = process.env.ASSETS_DIR ?? "";
+            if (!pkgName || /[\r\n]/.test(pkgName)) {
+              throw new Error(`Invalid PACKAGE_NAME: ${JSON.stringify(pkgName)}`);
+            }
+            if (!version || /[\r\n]/.test(version)) {
+              throw new Error(`Invalid VERSION: ${JSON.stringify(version)}`);
+            }
+            if (
+              !tarball ||
+              tarball === "." ||
+              tarball === ".." ||
+              !tarball.endsWith(".tgz") ||
+              basename(tarball) !== tarball ||
+              /[\r\n]/.test(tarball)
+            ) {
+              throw new Error(`Invalid TARBALL filename: ${JSON.stringify(tarball)}`);
+            }
+            if (!assetsDir) {
+              throw new Error("ASSETS_DIR is not set");
+            }
+
+            const expected = ["dh.mjs", "dh.mjs.sha256", tarball].sort();
+            const actual = readdirSync(assetsDir).sort();
+            if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+              throw new Error(
+                `Unexpected release assets: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+              );
+            }
+            for (const name of expected) {
+              const stat = lstatSync(join(assetsDir, name));
+              if (stat.isSymbolicLink() || !stat.isFile()) {
+                throw new Error(`Expected regular non-symlink file: ${name}`);
+              }
+            }
+          '
+          (cd "$ASSETS_DIR" && shasum -a 256 -c dh.mjs.sha256)
       - name: Publish to npm
         env:
-          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
-          TARBALL: ${{ steps.pack.outputs.tarball }}
+          PACKAGE_NAME: ${{ needs.build.outputs.package_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          IS_PRERELEASE: ${{ needs.build.outputs.is_prerelease }}
+          TARBALL: ${{ needs.build.outputs.tarball }}
+          ASSETS_DIR: ${{ runner.temp }}/release-assets
         run: |
           set -euo pipefail
+          published_version=""
+          if published_version="$(npm view "${PACKAGE_NAME}@${VERSION}" version 2>/dev/null)"; then
+            if [[ "$published_version" == "$VERSION" ]]; then
+              echo "${PACKAGE_NAME}@${VERSION} is already published on npm; skipping npm publish."
+              exit 0
+            fi
+          fi
           if [[ "$IS_PRERELEASE" == "true" ]]; then
-            npm publish "$RUNNER_TEMP/$TARBALL" --provenance --access public --tag next
+            npm publish "$ASSETS_DIR/$TARBALL" --provenance --access public --tag next
           else
-            npm publish "$RUNNER_TEMP/$TARBALL" --provenance --access public
+            npm publish "$ASSETS_DIR/$TARBALL" --provenance --access public
+          fi
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          IS_PRERELEASE: ${{ needs.build.outputs.is_prerelease }}
+          TARBALL: ${{ needs.build.outputs.tarball }}
+          ASSETS_DIR: ${{ runner.temp }}/release-assets
+        run: |
+          set -euo pipefail
+          assets=(
+            "$ASSETS_DIR/dh.mjs"
+            "$ASSETS_DIR/dh.mjs.sha256"
+            "$ASSETS_DIR/$TARBALL"
+          )
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+            edit_args=(--draft=false)
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              edit_args+=(--prerelease)
+            else
+              edit_args+=(--prerelease=false)
+            fi
+            gh release edit "$GITHUB_REF_NAME" "${edit_args[@]}"
+          else
+            create_args=(--verify-tag --generate-notes)
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              create_args+=(--prerelease)
+            fi
+            gh release create "$GITHUB_REF_NAME" "${create_args[@]}" "${assets[@]}"
           fi
