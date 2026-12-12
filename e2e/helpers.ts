@@ -232,6 +232,7 @@ export function isolatedEnv(
   const env = stripGitAndHarnessVars(ctx.realEnv);
   env.HOME = ctx.isolatedHome;
   env.XDG_CONFIG_HOME = ctx.isolatedXdg;
+  env.GIT_CONFIG_NOSYSTEM = '1';
   for (const [key, value] of Object.entries(extra)) {
     if (value === undefined) {
       Reflect.deleteProperty(env, key);

@@ -21,6 +21,7 @@ export const testEnv: Readonly<Record<string, string | undefined>> = Object.free
   ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {}),
   HOME: isolatedHome,
   XDG_CONFIG_HOME: join(isolatedHome, '.config'),
+  GIT_CONFIG_NOSYSTEM: '1',
   LANG: 'C',
   LC_ALL: 'C',
 });

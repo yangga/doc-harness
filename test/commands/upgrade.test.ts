@@ -709,7 +709,7 @@ describe('upgrade rejection guards', () => {
 
     const bareRepo = join(workspace, 'bare.git');
     mkdirSync(bareRepo, { recursive: true });
-    git(bareRepo, 'init', '--bare');
+    git(bareRepo, 'init', '--bare', '-q', '-b', 'main');
     expect(execUpgrade({ cwd: bareRepo, env: testEnv, bundlePath: bundleV2Path }).code).toBe(
       ExitCode.violation,
     );

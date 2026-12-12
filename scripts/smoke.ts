@@ -121,7 +121,13 @@ try {
   );
   env.HOME = dir;
   env.XDG_CONFIG_HOME = join(dir, 'xdg');
-  const init = spawnSync('git', ['init', '--quiet'], { cwd: repo, env, encoding: 'utf8', timeout });
+  env.GIT_CONFIG_NOSYSTEM = '1';
+  const init = spawnSync('git', ['init', '--quiet', '-b', 'main'], {
+    cwd: repo,
+    env,
+    encoding: 'utf8',
+    timeout,
+  });
   expectEqual('git init exit code', init.status, 0);
 
   const violation = spawnSync(process.execPath, [copy, 'check', '--fast'], {
