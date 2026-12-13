@@ -2,11 +2,12 @@ name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
+  workflow_dispatch:
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-main
   cancel-in-progress: false
 
 permissions:
@@ -23,8 +24,11 @@ jobs:
     outputs:
       package_name: ${{ steps.meta.outputs.package_name }}
       version: ${{ steps.meta.outputs.version }}
-      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
       tarball: ${{ steps.pack.outputs.tarball }}
+      dh_sha256: ${{ steps.pack.outputs.dh_sha256 }}
+      tarball_sha256: ${{ steps.pack.outputs.tarball_sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -38,33 +42,68 @@ jobs:
         run: |
           set -euo pipefail
           pnpm install --frozen-lockfile
-      - name: Verify tag and release metadata
+      - name: Verify release metadata
         id: meta
         run: |
           set -euo pipefail
           node --input-type=module -e '
             import { appendFileSync, readFileSync } from "node:fs";
 
-            const tag = process.env.GITHUB_REF_NAME ?? "";
+            const NUMERIC_ID = /^(?:0|[1-9]\d*)$/;
+            const ALPHANUMERIC_ID = /^\d*[A-Za-z-][0-9A-Za-z-]*$/;
+            const BUILD_META = /^[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*$/;
+
+            function isValidSemver(raw) {
+              const plusIndex = raw.indexOf("+");
+              let mainAndPre = raw;
+              if (plusIndex !== -1) {
+                const build = raw.slice(plusIndex + 1);
+                if (!BUILD_META.test(build)) return false;
+                mainAndPre = raw.slice(0, plusIndex);
+              }
+              const dashIndex = mainAndPre.indexOf("-");
+              const corePart = dashIndex === -1 ? mainAndPre : mainAndPre.slice(0, dashIndex);
+              const prePart = dashIndex === -1 ? undefined : mainAndPre.slice(dashIndex + 1);
+
+              const coreParts = corePart.split(".");
+              if (coreParts.length !== 3) return false;
+              for (const part of coreParts) {
+                if (!NUMERIC_ID.test(part) || !Number.isSafeInteger(Number(part))) return false;
+              }
+              if (prePart !== undefined) {
+                for (const part of prePart.split(".")) {
+                  if (NUMERIC_ID.test(part)) {
+                    if (!Number.isSafeInteger(Number(part))) return false;
+                  } else if (!ALPHANUMERIC_ID.test(part)) {
+                    return false;
+                  }
+                }
+              }
+              return true;
+            }
+
             const pkg = JSON.parse(readFileSync("package.json", "utf8"));
-            if (typeof pkg.name !== "string" || pkg.name.length === 0 || /[\r\n]/.test(pkg.name)) {
+            if (typeof pkg.name !== "string" || pkg.name.length === 0 || /[\r\n\s]/.test(pkg.name)) {
               throw new Error(`Invalid package.json name: ${JSON.stringify(pkg.name)}`);
             }
-            if (typeof pkg.version !== "string" || pkg.version.length === 0 || /[\r\n]/.test(pkg.version)) {
-              throw new Error(`Invalid package.json version: ${JSON.stringify(pkg.version)}`);
+            if (
+              typeof pkg.version !== "string" ||
+              pkg.version.length === 0 ||
+              /[\r\n]/.test(pkg.version) ||
+              pkg.version === "0.0.0-dev" ||
+              !isValidSemver(pkg.version)
+            ) {
+              throw new Error(`Invalid release SemVer 2.0.0 version: ${JSON.stringify(pkg.version)}`);
             }
-            const expectedTag = `v${pkg.version}`;
-            if (tag !== expectedTag) {
-              throw new Error(`Tag mismatch: expected ${expectedTag}, got ${tag}`);
-            }
-            const isPrerelease = pkg.version.split("+")[0].includes("-");
+            const tag = `v${pkg.version}`;
+            const prerelease = pkg.version.split("+")[0].includes("-");
             const outputPath = process.env.GITHUB_OUTPUT ?? "";
             if (!outputPath) {
               throw new Error("GITHUB_OUTPUT is not set");
             }
             appendFileSync(
               outputPath,
-              `tag=${tag}\npackage_name=${pkg.name}\nversion=${pkg.version}\nis_prerelease=${String(isPrerelease)}\n`,
+              `package_name=${pkg.name}\nversion=${pkg.version}\ntag=${tag}\nprerelease=${String(prerelease)}\n`,
               "utf8",
             );
           '
@@ -88,73 +127,99 @@ jobs:
         run: |
           set -euo pipefail
           npm pack --pack-destination "$RUNNER_TEMP" --json --foreground-scripts=false > "$RUNNER_TEMP/pack.json"
-          node --input-type=module -e '
-            import { appendFileSync, existsSync, readFileSync } from "node:fs";
-            import { basename, join } from "node:path";
-
-            const runnerTemp = process.env.RUNNER_TEMP ?? "";
-            const expectedPackageName = process.env.EXPECTED_PACKAGE_NAME ?? "";
-            const expectedVersion = process.env.EXPECTED_VERSION ?? "";
-            const outputPath = process.env.GITHUB_OUTPUT ?? "";
-            if (!runnerTemp) throw new Error("RUNNER_TEMP is not set");
-            if (!expectedPackageName) throw new Error("EXPECTED_PACKAGE_NAME is not set");
-            if (!outputPath) throw new Error("GITHUB_OUTPUT is not set");
-
-            const parsed = JSON.parse(readFileSync(join(runnerTemp, "pack.json"), "utf8"));
-            if (!Array.isArray(parsed) || parsed.length !== 1) {
-              throw new Error("Expected a single pack entry from npm pack --json");
-            }
-            const entry = parsed[0];
-            if (entry.name !== expectedPackageName) {
-              throw new Error(
-                `Unexpected package name: expected ${expectedPackageName}, got ${JSON.stringify(entry.name)}`,
-              );
-            }
-            if (entry.version !== expectedVersion) {
-              throw new Error(
-                `Packed version mismatch: expected ${expectedVersion}, got ${JSON.stringify(entry.version)}`,
-              );
-            }
-            if (
-              typeof entry.filename !== "string" ||
-              entry.filename.length === 0 ||
-              entry.filename === "." ||
-              entry.filename === ".." ||
-              !entry.filename.endsWith(".tgz") ||
-              basename(entry.filename) !== entry.filename ||
-              /[\r\n]/.test(entry.filename)
-            ) {
-              throw new Error(`Invalid tarball filename: ${JSON.stringify(entry.filename)}`);
-            }
-            const tarballPath = join(runnerTemp, entry.filename);
-            if (!existsSync(tarballPath)) {
-              throw new Error(`Packed tarball not found: ${tarballPath}`);
-            }
-
-            const buildInfo = JSON.parse(readFileSync("dist/build-info.json", "utf8"));
-            if (buildInfo.version !== expectedVersion) {
-              throw new Error(
-                `build-info.json version mismatch: expected ${expectedVersion}, got ${JSON.stringify(buildInfo.version)}`,
-              );
-            }
-            if (typeof buildInfo.sourceCommit !== "string" || buildInfo.sourceCommit.length === 0) {
-              throw new Error(`Invalid build-info.json sourceCommit: ${JSON.stringify(buildInfo.sourceCommit)}`);
-            }
-            if (buildInfo.sourceCommit.includes("-dirty")) {
-              throw new Error(`Refusing to release dirty build: ${buildInfo.sourceCommit}`);
-            }
-
-            appendFileSync(outputPath, `tarball=${entry.filename}\n`, "utf8");
-          '
           (cd dist && shasum -a 256 dh.mjs) > "$RUNNER_TEMP/dh.mjs.sha256"
           (cd dist && shasum -a 256 -c "$RUNNER_TEMP/dh.mjs.sha256")
-          tarball="$(node --input-type=module -e 'import { readFileSync } from "node:fs"; console.log(JSON.parse(readFileSync(process.argv[1], "utf8"))[0].filename);' "$RUNNER_TEMP/pack.json")"
+          tarball="$(
+            node --input-type=module -e '
+              import { existsSync, lstatSync, readFileSync } from "node:fs";
+              import { basename, join } from "node:path";
+
+              const runnerTemp = process.env.RUNNER_TEMP ?? "";
+              const expectedPackageName = process.env.EXPECTED_PACKAGE_NAME ?? "";
+              const expectedVersion = process.env.EXPECTED_VERSION ?? "";
+              if (!runnerTemp) throw new Error("RUNNER_TEMP is not set");
+              if (!expectedPackageName) throw new Error("EXPECTED_PACKAGE_NAME is not set");
+              if (!expectedVersion) throw new Error("EXPECTED_VERSION is not set");
+
+              const parsed = JSON.parse(readFileSync(join(runnerTemp, "pack.json"), "utf8"));
+              if (!Array.isArray(parsed) || parsed.length !== 1) {
+                throw new Error("Expected a single pack entry from npm pack --json");
+              }
+              const entry = parsed[0];
+              if (entry.name !== expectedPackageName) {
+                throw new Error(
+                  `Unexpected package name: expected ${expectedPackageName}, got ${JSON.stringify(entry.name)}`,
+                );
+              }
+              if (entry.version !== expectedVersion) {
+                throw new Error(
+                  `Packed version mismatch: expected ${expectedVersion}, got ${JSON.stringify(entry.version)}`,
+                );
+              }
+              if (
+                typeof entry.filename !== "string" ||
+                entry.filename.length === 0 ||
+                entry.filename === "." ||
+                entry.filename === ".." ||
+                !entry.filename.endsWith(".tgz") ||
+                basename(entry.filename) !== entry.filename ||
+                /[\r\n]/.test(entry.filename)
+              ) {
+                throw new Error(`Invalid tarball filename: ${JSON.stringify(entry.filename)}`);
+              }
+              const tarballPath = join(runnerTemp, entry.filename);
+              if (!existsSync(tarballPath) || !lstatSync(tarballPath).isFile()) {
+                throw new Error(`Packed tarball not found: ${tarballPath}`);
+              }
+
+              const buildInfo = JSON.parse(readFileSync("dist/build-info.json", "utf8"));
+              if (buildInfo.version !== expectedVersion) {
+                throw new Error(
+                  `build-info.json version mismatch: expected ${expectedVersion}, got ${JSON.stringify(buildInfo.version)}`,
+                );
+              }
+              if (typeof buildInfo.sourceCommit !== "string" || buildInfo.sourceCommit.length === 0) {
+                throw new Error(`Invalid build-info.json sourceCommit: ${JSON.stringify(buildInfo.sourceCommit)}`);
+              }
+              if (buildInfo.sourceCommit.includes("-dirty")) {
+                throw new Error(`Refusing to release dirty build: ${buildInfo.sourceCommit}`);
+              }
+
+              console.log(entry.filename);
+            '
+          )"
           rm -rf "$RUNNER_TEMP/release-assets"
           mkdir -p "$RUNNER_TEMP/release-assets"
           cp dist/dh.mjs "$RUNNER_TEMP/release-assets/dh.mjs"
           cp "$RUNNER_TEMP/dh.mjs.sha256" "$RUNNER_TEMP/release-assets/dh.mjs.sha256"
           cp "$RUNNER_TEMP/$tarball" "$RUNNER_TEMP/release-assets/$tarball"
           (cd "$RUNNER_TEMP/release-assets" && shasum -a 256 -c dh.mjs.sha256)
+          TARBALL="$tarball" node --input-type=module -e '
+            import { createHash } from "node:crypto";
+            import { appendFileSync, readFileSync } from "node:fs";
+            import { join } from "node:path";
+
+            const runnerTemp = process.env.RUNNER_TEMP ?? "";
+            const tarball = process.env.TARBALL ?? "";
+            const outputPath = process.env.GITHUB_OUTPUT ?? "";
+            if (!runnerTemp) throw new Error("RUNNER_TEMP is not set");
+            if (!tarball) throw new Error("TARBALL is not set");
+            if (!outputPath) throw new Error("GITHUB_OUTPUT is not set");
+
+            const stageDir = join(runnerTemp, "release-assets");
+            const dhSha256 = createHash("sha256").update(readFileSync(join(stageDir, "dh.mjs"))).digest("hex");
+            const tarballSha256 = createHash("sha256").update(readFileSync(join(stageDir, tarball))).digest("hex");
+            const checksumLine = readFileSync(join(stageDir, "dh.mjs.sha256"), "utf8").trim();
+            if (!checksumLine.startsWith(`${dhSha256} `)) {
+              throw new Error(`dh.mjs.sha256 mismatch: expected ${dhSha256}, got ${checksumLine}`);
+            }
+
+            appendFileSync(
+              outputPath,
+              `tarball=${tarball}\ndh_sha256=${dhSha256}\ntarball_sha256=${tarballSha256}\n`,
+              "utf8",
+            );
+          '
       - name: Upload verified release artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -176,6 +241,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
       - name: Download verified release artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -185,23 +251,40 @@ jobs:
         env:
           PACKAGE_NAME: ${{ needs.build.outputs.package_name }}
           VERSION: ${{ needs.build.outputs.version }}
+          TAG: ${{ needs.build.outputs.tag }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
           TARBALL: ${{ needs.build.outputs.tarball }}
-          ASSETS_DIR: ${{ runner.temp }}/release-assets
+          EXPECTED_DH_SHA256: ${{ needs.build.outputs.dh_sha256 }}
+          EXPECTED_TARBALL_SHA256: ${{ needs.build.outputs.tarball_sha256 }}
+          STAGE_DIR: ${{ runner.temp }}/release-assets
         run: |
           set -euo pipefail
           node --input-type=module -e '
-            import { lstatSync, readdirSync } from "node:fs";
+            import { createHash } from "node:crypto";
+            import { lstatSync, readdirSync, readFileSync } from "node:fs";
             import { basename, join } from "node:path";
 
             const pkgName = process.env.PACKAGE_NAME ?? "";
             const version = process.env.VERSION ?? "";
+            const tag = process.env.TAG ?? "";
+            const prerelease = process.env.PRERELEASE ?? "";
             const tarball = process.env.TARBALL ?? "";
-            const assetsDir = process.env.ASSETS_DIR ?? "";
-            if (!pkgName || /[\r\n]/.test(pkgName)) {
+            const expectedDhSha256 = process.env.EXPECTED_DH_SHA256 ?? "";
+            const expectedTarballSha256 = process.env.EXPECTED_TARBALL_SHA256 ?? "";
+            const stageDir = process.env.STAGE_DIR ?? "";
+            const sha256Re = /^[0-9a-f]{64}$/;
+
+            if (!pkgName || /[\r\n\s]/.test(pkgName)) {
               throw new Error(`Invalid PACKAGE_NAME: ${JSON.stringify(pkgName)}`);
             }
-            if (!version || /[\r\n]/.test(version)) {
+            if (!version || /[\r\n]/.test(version) || version === "0.0.0-dev") {
               throw new Error(`Invalid VERSION: ${JSON.stringify(version)}`);
+            }
+            if (tag !== `v${version}`) {
+              throw new Error(`TAG mismatch: expected v${version}, got ${JSON.stringify(tag)}`);
+            }
+            if (prerelease !== "true" && prerelease !== "false") {
+              throw new Error(`Invalid PRERELEASE flag: ${JSON.stringify(prerelease)}`);
             }
             if (
               !tarball ||
@@ -213,73 +296,185 @@ jobs:
             ) {
               throw new Error(`Invalid TARBALL filename: ${JSON.stringify(tarball)}`);
             }
-            if (!assetsDir) {
-              throw new Error("ASSETS_DIR is not set");
+            if (!sha256Re.test(expectedDhSha256)) {
+              throw new Error(`Invalid EXPECTED_DH_SHA256: ${JSON.stringify(expectedDhSha256)}`);
+            }
+            if (!sha256Re.test(expectedTarballSha256)) {
+              throw new Error(`Invalid EXPECTED_TARBALL_SHA256: ${JSON.stringify(expectedTarballSha256)}`);
+            }
+            if (!stageDir) {
+              throw new Error("STAGE_DIR is not set");
             }
 
             const expected = ["dh.mjs", "dh.mjs.sha256", tarball].sort();
-            const actual = readdirSync(assetsDir).sort();
+            const actual = readdirSync(stageDir).sort();
             if (JSON.stringify(actual) !== JSON.stringify(expected)) {
               throw new Error(
                 `Unexpected release assets: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
               );
             }
             for (const name of expected) {
-              const stat = lstatSync(join(assetsDir, name));
+              const stat = lstatSync(join(stageDir, name));
               if (stat.isSymbolicLink() || !stat.isFile()) {
                 throw new Error(`Expected regular non-symlink file: ${name}`);
               }
             }
+
+            const actualDhSha256 = createHash("sha256")
+              .update(readFileSync(join(stageDir, "dh.mjs")))
+              .digest("hex");
+            if (actualDhSha256 !== expectedDhSha256) {
+              throw new Error(
+                `dh.mjs SHA-256 mismatch: expected ${expectedDhSha256}, got ${actualDhSha256}`,
+              );
+            }
+            const actualTarballSha256 = createHash("sha256")
+              .update(readFileSync(join(stageDir, tarball)))
+              .digest("hex");
+            if (actualTarballSha256 !== expectedTarballSha256) {
+              throw new Error(
+                `${tarball} SHA-256 mismatch: expected ${expectedTarballSha256}, got ${actualTarballSha256}`,
+              );
+            }
           '
-          (cd "$ASSETS_DIR" && shasum -a 256 -c dh.mjs.sha256)
+          (cd "$STAGE_DIR" && shasum -a 256 -c dh.mjs.sha256)
       - name: Publish to npm
         env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           PACKAGE_NAME: ${{ needs.build.outputs.package_name }}
           VERSION: ${{ needs.build.outputs.version }}
-          IS_PRERELEASE: ${{ needs.build.outputs.is_prerelease }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
           TARBALL: ${{ needs.build.outputs.tarball }}
-          ASSETS_DIR: ${{ runner.temp }}/release-assets
+          STAGE_DIR: ${{ runner.temp }}/release-assets
         run: |
           set -euo pipefail
-          published_version=""
-          if published_version="$(npm view "${PACKAGE_NAME}@${VERSION}" version 2>/dev/null)"; then
-            if [[ "$published_version" == "$VERSION" ]]; then
-              echo "${PACKAGE_NAME}@${VERSION} is already published on npm; skipping npm publish."
-              exit 0
+          if [[ -z "${NODE_AUTH_TOKEN:-}" || -z "${NODE_AUTH_TOKEN//[[:space:]]/}" ]]; then
+            echo "Error: secrets.NPM_TOKEN is not configured (NODE_AUTH_TOKEN is empty)." >&2
+            exit 1
+          fi
+
+          stdout_file="$(mktemp)"
+          stderr_file="$(mktemp)"
+          trap 'rm -f "$stdout_file" "$stderr_file"' EXIT
+
+          NPM_ALREADY_PUBLISHED="false"
+          set +e
+          npm view "${PACKAGE_NAME}@${VERSION}" version >"$stdout_file" 2>"$stderr_file"
+          view_status=$?
+          set -e
+
+          view_stdout="$(cat "$stdout_file")"
+          view_stderr="$(cat "$stderr_file")"
+          trimmed_stdout="${view_stdout#"${view_stdout%%[![:space:]]*}"}"
+          trimmed_stdout="${trimmed_stdout%"${trimmed_stdout##*[![:space:]]}"}"
+
+          if [[ "$view_status" -eq 0 ]]; then
+            if [[ "$trimmed_stdout" == "$VERSION" ]]; then
+              NPM_ALREADY_PUBLISHED="true"
+            else
+              echo "Error: npm view succeeded for ${PACKAGE_NAME}@${VERSION} but returned unexpected version: expected '${VERSION}', got '${trimmed_stdout}'." >&2
+              if [[ -n "$view_stderr" ]]; then
+                printf '%s\n' "$view_stderr" >&2
+              fi
+              exit 1
+            fi
+          else
+            combined_output="${view_stdout}"$'\n'"${view_stderr}"
+            if [[ "$combined_output" == *"E404"* || "$combined_output" == *"404 Not Found"* ]]; then
+              NPM_ALREADY_PUBLISHED="false"
+            else
+              echo "Error: npm view failed for ${PACKAGE_NAME}@${VERSION} (exit ${view_status}):" >&2
+              if [[ -n "$view_stdout" ]]; then
+                printf '%s\n' "$view_stdout" >&2
+              fi
+              if [[ -n "$view_stderr" ]]; then
+                printf '%s\n' "$view_stderr" >&2
+              fi
+              exit "$view_status"
             fi
           fi
-          if [[ "$IS_PRERELEASE" == "true" ]]; then
-            npm publish "$ASSETS_DIR/$TARBALL" --provenance --access public --tag next
-          else
-            npm publish "$ASSETS_DIR/$TARBALL" --provenance --access public
+
+          if [[ "$NPM_ALREADY_PUBLISHED" == "true" ]]; then
+            echo "${PACKAGE_NAME}@${VERSION} is already published on npm; skipping npm publish."
+            exit 0
           fi
-      - name: Create or update GitHub Release
+
+          if [[ "$PRERELEASE" == "true" ]]; then
+            npm publish "$STAGE_DIR/$TARBALL" --provenance --access public --tag next
+          else
+            npm publish "$STAGE_DIR/$TARBALL" --provenance --access public
+          fi
+      - name: Create or publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          IS_PRERELEASE: ${{ needs.build.outputs.is_prerelease }}
+          TAG: ${{ needs.build.outputs.tag }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
           TARBALL: ${{ needs.build.outputs.tarball }}
-          ASSETS_DIR: ${{ runner.temp }}/release-assets
+          STAGE_DIR: ${{ runner.temp }}/release-assets
         run: |
           set -euo pipefail
+          if [[ -z "${GITHUB_SHA:-}" ]]; then
+            echo "Error: GITHUB_SHA is not set." >&2
+            exit 1
+          fi
+
           assets=(
-            "$ASSETS_DIR/dh.mjs"
-            "$ASSETS_DIR/dh.mjs.sha256"
-            "$ASSETS_DIR/$TARBALL"
+            "$STAGE_DIR/dh.mjs"
+            "$STAGE_DIR/dh.mjs.sha256"
+            "$STAGE_DIR/$TARBALL"
           )
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+
+          stdout_file="$(mktemp)"
+          stderr_file="$(mktemp)"
+          trap 'rm -f "$stdout_file" "$stderr_file"' EXIT
+
+          set +e
+          gh release view "${TAG}" --json isDraft >"$stdout_file" 2>"$stderr_file"
+          view_status=$?
+          set -e
+
+          view_stdout="$(cat "$stdout_file")"
+          view_stderr="$(cat "$stderr_file")"
+
+          if [[ "$view_status" -eq 0 ]]; then
+            is_draft="$(
+              node --input-type=module -e '
+                const parsed = JSON.parse(process.argv[1]);
+                if (typeof parsed?.isDraft !== "boolean") {
+                  throw new Error(`Unexpected gh release view payload: ${process.argv[1]}`);
+                }
+                console.log(String(parsed.isDraft));
+              ' "$view_stdout"
+            )"
+            if [[ "$is_draft" == "false" ]]; then
+              echo "GitHub Release ${TAG} is already published; skipping without modifying existing assets."
+              exit 0
+            fi
+            gh release upload "${TAG}" "${assets[@]}" --clobber
             edit_args=(--draft=false)
-            if [[ "$IS_PRERELEASE" == "true" ]]; then
+            if [[ "$PRERELEASE" == "true" ]]; then
               edit_args+=(--prerelease)
             else
               edit_args+=(--prerelease=false)
             fi
-            gh release edit "$GITHUB_REF_NAME" "${edit_args[@]}"
+            gh release edit "${TAG}" "${edit_args[@]}"
           else
-            create_args=(--verify-tag --generate-notes)
-            if [[ "$IS_PRERELEASE" == "true" ]]; then
-              create_args+=(--prerelease)
+            combined_lower="$(printf '%s\n%s' "$view_stdout" "$view_stderr" | tr '[:upper:]' '[:lower:]')"
+            if [[ "$combined_lower" == *"release not found"* || "$combined_lower" == *"http 404"* ]]; then
+              create_args=(--target "${GITHUB_SHA}" --title "${TAG}" --generate-notes)
+              if [[ "$PRERELEASE" == "true" ]]; then
+                create_args+=(--prerelease)
+              fi
+              gh release create "${TAG}" "${create_args[@]}" "${assets[@]}"
+            else
+              echo "Error: gh release view failed for ${TAG} (exit ${view_status}):" >&2
+              if [[ -n "$view_stdout" ]]; then
+                printf '%s\n' "$view_stdout" >&2
+              fi
+              if [[ -n "$view_stderr" ]]; then
+                printf '%s\n' "$view_stderr" >&2
+              fi
+              exit "$view_status"
             fi
-            gh release create "$GITHUB_REF_NAME" "${create_args[@]}" "${assets[@]}"
           fi
