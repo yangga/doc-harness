@@ -66,7 +66,7 @@ doc-harness init <dir> [--stack none|ts-pnpm] [--owner @핸들]
 doc-harness upgrade
 ```
 
-- **원본 저장소 배포 및 최초 1회 npm 부트스트랩:** 신규 패키지 최초 배포 시에는 OIDC Trusted Publishing 등록 전에 먼저 패키지가 npm 레지스트리에 존재해야 한다. 따라서 최초 1회는 로컬 인증(`npm login` 또는 일회성 Granular Token)으로 `pnpm check` 통과 및 임시 디렉터리 `npm pack` 생성 후 `npm publish <tarball> --access public` 으로 배포한다. 이어 npmjs.com 패키지 설정에서 GitHub Actions OIDC Trusted Publisher 를 등록하면, 이후 릴리스부터는 `v<version>` 태그 푸시로 자동 검증·릴리스를 수행할 수 있다.
+- **원본 저장소 자동 배포 (`.github/workflows/release.yml`):** `main` 브랜치 push(및 `main` 브랜치 대상 수동 `workflow_dispatch`, `refs/heads/main` 이외 ref 차단) 시 실행되며 `concurrency` (`release-main`, `cancel-in-progress: false`)로 경합을 직렬화한다. `build` 잡에서 `pnpm check`·`DH_E2E_REQUIRE_LEFTHOOK=1 pnpm e2e`·`npm pack`·아티팩트 SHA-256 검증을 마친 뒤, 격리된 `publish` 잡이 교차 해시와 `dh.mjs.sha256` 정확 일치를 재검증한다. 이어 공개 npm 레지스트리를 무인증(`NODE_AUTH_TOKEN` 미전달, `--userconfig=/dev/null`)으로 조회해 현재 `package.json` 버전의 게시 여부를 먼저 판정한다. 미게시(`E404`)인 경우에만 GitHub 저장소 시크릿 `NPM_TOKEN` 으로 `npm publish --provenance --access public` (prerelease 는 `--tag next`)을 실행하고 `v<version>` GitHub Release(`dh.mjs`, `dh.mjs.sha256`, tarball 첨부)를 생성한다(이미 공개된 릴리스는 건너뛰고, 초안(draft) 상태 릴리스가 남아 있으면 자산을 갱신한 뒤 현재 커밋 `--target` 으로 공개 전환). 이미 게시된 버전이면 `NPM_TOKEN` 미설정·만료 상태에서도 npm publish 와 이미 공개된 `v<version>` GitHub Release 를 기존 자산 변경 없이 그대로 건너뛴다(clean skip). 단, npm 에 이미 게시된 버전인데 공개 `v<version>` GitHub Release 가 없거나 초안(draft) 상태인 비정상 불일치라면 현재 커밋 산출물로 과거 릴리스를 생성·덮어쓰지 않고 오류로 중단한다. 새 버전을 배포하려면 `package.json` 의 `version`(build metadata `+` 미포함 SemVer 2.0.0)을 올려 `main` 에 반영하면 된다.
 
 ### 새 프로젝트에 설치 (`init`)
 

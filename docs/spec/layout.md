@@ -29,6 +29,7 @@
 | `dist/dh.mjs` | `pnpm build` 가 만드는 의존성 없는 단일 ESM 번들(shebang 포함). 커밋하지 않는다 |
 | `scripts/` | `gen-embedded.ts`(+ `embedded-source.ts`), `build.ts`(+ `package-version.ts`, `source-commit.ts`), `smoke.ts`(번들·심볼릭 링크 스모크, [config.md](config.md#빌드-때-주입하는-값)), `pack-smoke.ts`(`npm pack` tarball 화이트리스트·`postinstall` 부재·격리 오프라인 `npm install -g` + `doc-harness` 실행 스모크) |
 | `LICENSE` | MIT 라이선스. `package.json` 의 `files` 에 포함되어 `@yangga/doc-harness` 배포 tarball 에 함께 담긴다 |
+| `.github/workflows/` | 원본 저장소 CI(`ci.yml`)와 자동 배포(`release.yml`: `refs/heads/main` 대상 push 및 수동 `workflow_dispatch` 에서만 실행되며 `pnpm check`·`DH_E2E_REQUIRE_LEFTHOOK=1 pnpm e2e`·아티팩트 SHA-256 교차 검증 후 공개 레지스트리 무인증 조회로 게시 여부를 판정. 미게시 버전에 대해서만 `NPM_TOKEN` 시크릿으로 `npm publish --provenance --access public` 및 `v<version>` GitHub Release 자동 생성(이미 공개된 릴리스는 건너뛰며, 미게시 npm 배포 중 초안 릴리스 복구 시 자산을 갱신해 현재 커밋 `--target` 으로 공개 전환). 이미 게시된 버전과 공개된 릴리스는 `NPM_TOKEN` 없이도 무변경 clean skip 하며, 이미 게시된 버전인데 공개 릴리스가 없거나 초안인 비정상 상태에서는 덮어쓰지 않고 오류로 중단) |
 | `test/`, `e2e/` | 단위 테스트, 전 과정 테스트 |
 | `docs/plan.md`, `docs/spec/` | 계획, 계약 |
 
