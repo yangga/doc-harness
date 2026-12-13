@@ -15,6 +15,7 @@ permissions:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -49,21 +50,19 @@ jobs:
           node --input-type=module -e '
             import { appendFileSync, readFileSync } from "node:fs";
 
+            const githubRef = process.env.GITHUB_REF ?? "";
+            if (githubRef !== "refs/heads/main") {
+              throw new Error(`Refusing to release from non-main ref: ${JSON.stringify(githubRef)}`);
+            }
+
             const NUMERIC_ID = /^(?:0|[1-9]\d*)$/;
             const ALPHANUMERIC_ID = /^\d*[A-Za-z-][0-9A-Za-z-]*$/;
-            const BUILD_META = /^[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*$/;
 
             function isValidSemver(raw) {
-              const plusIndex = raw.indexOf("+");
-              let mainAndPre = raw;
-              if (plusIndex !== -1) {
-                const build = raw.slice(plusIndex + 1);
-                if (!BUILD_META.test(build)) return false;
-                mainAndPre = raw.slice(0, plusIndex);
-              }
-              const dashIndex = mainAndPre.indexOf("-");
-              const corePart = dashIndex === -1 ? mainAndPre : mainAndPre.slice(0, dashIndex);
-              const prePart = dashIndex === -1 ? undefined : mainAndPre.slice(dashIndex + 1);
+              if (raw.includes("+")) return false;
+              const dashIndex = raw.indexOf("-");
+              const corePart = dashIndex === -1 ? raw : raw.slice(0, dashIndex);
+              const prePart = dashIndex === -1 ? undefined : raw.slice(dashIndex + 1);
 
               const coreParts = corePart.split(".");
               if (coreParts.length !== 3) return false;
@@ -96,7 +95,7 @@ jobs:
               throw new Error(`Invalid release SemVer 2.0.0 version: ${JSON.stringify(pkg.version)}`);
             }
             const tag = `v${pkg.version}`;
-            const prerelease = pkg.version.split("+")[0].includes("-");
+            const prerelease = pkg.version.includes("-");
             const outputPath = process.env.GITHUB_OUTPUT ?? "";
             if (!outputPath) {
               throw new Error("GITHUB_OUTPUT is not set");
@@ -209,9 +208,12 @@ jobs:
             const stageDir = join(runnerTemp, "release-assets");
             const dhSha256 = createHash("sha256").update(readFileSync(join(stageDir, "dh.mjs"))).digest("hex");
             const tarballSha256 = createHash("sha256").update(readFileSync(join(stageDir, tarball))).digest("hex");
-            const checksumLine = readFileSync(join(stageDir, "dh.mjs.sha256"), "utf8").trim();
-            if (!checksumLine.startsWith(`${dhSha256} `)) {
-              throw new Error(`dh.mjs.sha256 mismatch: expected ${dhSha256}, got ${checksumLine}`);
+            const actualDhChecksum = readFileSync(join(stageDir, "dh.mjs.sha256"), "utf8");
+            const expectedDhChecksum = `${dhSha256}  dh.mjs\n`;
+            if (actualDhChecksum !== expectedDhChecksum) {
+              throw new Error(
+                `dh.mjs.sha256 content mismatch: expected ${JSON.stringify(expectedDhChecksum)}, got ${JSON.stringify(actualDhChecksum)}`,
+              );
             }
 
             appendFileSync(
@@ -229,6 +231,7 @@ jobs:
           retention-days: 1
 
   publish:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -273,18 +276,51 @@ jobs:
             const expectedTarballSha256 = process.env.EXPECTED_TARBALL_SHA256 ?? "";
             const stageDir = process.env.STAGE_DIR ?? "";
             const sha256Re = /^[0-9a-f]{64}$/;
+            const NUMERIC_ID = /^(?:0|[1-9]\d*)$/;
+            const ALPHANUMERIC_ID = /^\d*[A-Za-z-][0-9A-Za-z-]*$/;
+
+            function isValidSemver(raw) {
+              if (raw.includes("+")) return false;
+              const dashIndex = raw.indexOf("-");
+              const corePart = dashIndex === -1 ? raw : raw.slice(0, dashIndex);
+              const prePart = dashIndex === -1 ? undefined : raw.slice(dashIndex + 1);
+
+              const coreParts = corePart.split(".");
+              if (coreParts.length !== 3) return false;
+              for (const part of coreParts) {
+                if (!NUMERIC_ID.test(part) || !Number.isSafeInteger(Number(part))) return false;
+              }
+              if (prePart !== undefined) {
+                for (const part of prePart.split(".")) {
+                  if (NUMERIC_ID.test(part)) {
+                    if (!Number.isSafeInteger(Number(part))) return false;
+                  } else if (!ALPHANUMERIC_ID.test(part)) {
+                    return false;
+                  }
+                }
+              }
+              return true;
+            }
 
             if (!pkgName || /[\r\n\s]/.test(pkgName)) {
               throw new Error(`Invalid PACKAGE_NAME: ${JSON.stringify(pkgName)}`);
             }
-            if (!version || /[\r\n]/.test(version) || version === "0.0.0-dev") {
+            if (
+              !version ||
+              /[\r\n]/.test(version) ||
+              version === "0.0.0-dev" ||
+              !isValidSemver(version)
+            ) {
               throw new Error(`Invalid VERSION: ${JSON.stringify(version)}`);
             }
             if (tag !== `v${version}`) {
               throw new Error(`TAG mismatch: expected v${version}, got ${JSON.stringify(tag)}`);
             }
-            if (prerelease !== "true" && prerelease !== "false") {
-              throw new Error(`Invalid PRERELEASE flag: ${JSON.stringify(prerelease)}`);
+            const expectedPrerelease = String(version.includes("-"));
+            if (prerelease !== expectedPrerelease) {
+              throw new Error(
+                `PRERELEASE mismatch: expected ${expectedPrerelease}, got ${JSON.stringify(prerelease)}`,
+              );
             }
             if (
               !tarball ||
@@ -328,6 +364,13 @@ jobs:
                 `dh.mjs SHA-256 mismatch: expected ${expectedDhSha256}, got ${actualDhSha256}`,
               );
             }
+            const actualDhChecksum = readFileSync(join(stageDir, "dh.mjs.sha256"), "utf8");
+            const expectedDhChecksum = `${expectedDhSha256}  dh.mjs\n`;
+            if (actualDhChecksum !== expectedDhChecksum) {
+              throw new Error(
+                `dh.mjs.sha256 content mismatch: expected ${JSON.stringify(expectedDhChecksum)}, got ${JSON.stringify(actualDhChecksum)}`,
+              );
+            }
             const actualTarballSha256 = createHash("sha256")
               .update(readFileSync(join(stageDir, tarball)))
               .digest("hex");
@@ -338,7 +381,68 @@ jobs:
             }
           '
           (cd "$STAGE_DIR" && shasum -a 256 -c dh.mjs.sha256)
+      - name: Check npm registry publication status
+        id: npm_check
+        env:
+          PACKAGE_NAME: ${{ needs.build.outputs.package_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GITHUB_OUTPUT:-}" ]]; then
+            echo "Error: GITHUB_OUTPUT is not set." >&2
+            exit 1
+          fi
+
+          stdout_file="$(mktemp)"
+          stderr_file="$(mktemp)"
+          trap 'rm -f "$stdout_file" "$stderr_file"' EXIT
+
+          set +e
+          env -u NODE_AUTH_TOKEN -u NPM_CONFIG_USERCONFIG -u npm_config_userconfig \
+            npm view "${PACKAGE_NAME}@${VERSION}" version \
+            --registry=https://registry.npmjs.org \
+            --userconfig=/dev/null \
+            >"$stdout_file" 2>"$stderr_file"
+          view_status=$?
+          set -e
+
+          view_stdout="$(cat "$stdout_file")"
+          view_stderr="$(cat "$stderr_file")"
+          trimmed_stdout="${view_stdout#"${view_stdout%%[![:space:]]*}"}"
+          trimmed_stdout="${trimmed_stdout%"${trimmed_stdout##*[![:space:]]}"}"
+
+          if [[ "$view_status" -eq 0 ]]; then
+            if [[ "$trimmed_stdout" == "$VERSION" ]]; then
+              echo "already_published=true" >> "$GITHUB_OUTPUT"
+              echo "${PACKAGE_NAME}@${VERSION} is already published on npm; skipping npm publish."
+            else
+              echo "Error: npm view succeeded for ${PACKAGE_NAME}@${VERSION} but returned unexpected version: expected '${VERSION}', got '${trimmed_stdout}'." >&2
+              if [[ -n "$view_stdout" ]]; then
+                printf '%s\n' "$view_stdout" >&2
+              fi
+              if [[ -n "$view_stderr" ]]; then
+                printf '%s\n' "$view_stderr" >&2
+              fi
+              exit 1
+            fi
+          else
+            combined_output="${view_stdout}"$'\n'"${view_stderr}"
+            if [[ "$combined_output" == *"E404"* || "$combined_output" == *"404 Not Found"* ]]; then
+              echo "already_published=false" >> "$GITHUB_OUTPUT"
+              echo "${PACKAGE_NAME}@${VERSION} is not yet published on npm."
+            else
+              echo "Error: npm view failed for ${PACKAGE_NAME}@${VERSION} (exit ${view_status}):" >&2
+              if [[ -n "$view_stdout" ]]; then
+                printf '%s\n' "$view_stdout" >&2
+              fi
+              if [[ -n "$view_stderr" ]]; then
+                printf '%s\n' "$view_stderr" >&2
+              fi
+              exit 1
+            fi
+          fi
       - name: Publish to npm
+        if: steps.npm_check.outputs.already_published != 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           PACKAGE_NAME: ${{ needs.build.outputs.package_name }}
@@ -353,52 +457,7 @@ jobs:
             exit 1
           fi
 
-          stdout_file="$(mktemp)"
-          stderr_file="$(mktemp)"
-          trap 'rm -f "$stdout_file" "$stderr_file"' EXIT
-
-          NPM_ALREADY_PUBLISHED="false"
-          set +e
-          npm view "${PACKAGE_NAME}@${VERSION}" version >"$stdout_file" 2>"$stderr_file"
-          view_status=$?
-          set -e
-
-          view_stdout="$(cat "$stdout_file")"
-          view_stderr="$(cat "$stderr_file")"
-          trimmed_stdout="${view_stdout#"${view_stdout%%[![:space:]]*}"}"
-          trimmed_stdout="${trimmed_stdout%"${trimmed_stdout##*[![:space:]]}"}"
-
-          if [[ "$view_status" -eq 0 ]]; then
-            if [[ "$trimmed_stdout" == "$VERSION" ]]; then
-              NPM_ALREADY_PUBLISHED="true"
-            else
-              echo "Error: npm view succeeded for ${PACKAGE_NAME}@${VERSION} but returned unexpected version: expected '${VERSION}', got '${trimmed_stdout}'." >&2
-              if [[ -n "$view_stderr" ]]; then
-                printf '%s\n' "$view_stderr" >&2
-              fi
-              exit 1
-            fi
-          else
-            combined_output="${view_stdout}"$'\n'"${view_stderr}"
-            if [[ "$combined_output" == *"E404"* || "$combined_output" == *"404 Not Found"* ]]; then
-              NPM_ALREADY_PUBLISHED="false"
-            else
-              echo "Error: npm view failed for ${PACKAGE_NAME}@${VERSION} (exit ${view_status}):" >&2
-              if [[ -n "$view_stdout" ]]; then
-                printf '%s\n' "$view_stdout" >&2
-              fi
-              if [[ -n "$view_stderr" ]]; then
-                printf '%s\n' "$view_stderr" >&2
-              fi
-              exit "$view_status"
-            fi
-          fi
-
-          if [[ "$NPM_ALREADY_PUBLISHED" == "true" ]]; then
-            echo "${PACKAGE_NAME}@${VERSION} is already published on npm; skipping npm publish."
-            exit 0
-          fi
-
+          echo "Publishing ${PACKAGE_NAME}@${VERSION} to npm..."
           if [[ "$PRERELEASE" == "true" ]]; then
             npm publish "$STAGE_DIR/$TARBALL" --provenance --access public --tag next
           else
@@ -408,14 +467,21 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          PACKAGE_NAME: ${{ needs.build.outputs.package_name }}
+          VERSION: ${{ needs.build.outputs.version }}
           TAG: ${{ needs.build.outputs.tag }}
           PRERELEASE: ${{ needs.build.outputs.prerelease }}
           TARBALL: ${{ needs.build.outputs.tarball }}
+          NPM_ALREADY_PUBLISHED: ${{ steps.npm_check.outputs.already_published }}
           STAGE_DIR: ${{ runner.temp }}/release-assets
         run: |
           set -euo pipefail
           if [[ -z "${GITHUB_SHA:-}" ]]; then
             echo "Error: GITHUB_SHA is not set." >&2
+            exit 1
+          fi
+          if [[ "${NPM_ALREADY_PUBLISHED:-}" != "true" && "${NPM_ALREADY_PUBLISHED:-}" != "false" ]]; then
+            echo "Error: Invalid NPM_ALREADY_PUBLISHED flag: '${NPM_ALREADY_PUBLISHED:-}'." >&2
             exit 1
           fi
 
@@ -451,8 +517,12 @@ jobs:
               echo "GitHub Release ${TAG} is already published; skipping without modifying existing assets."
               exit 0
             fi
+            if [[ "$NPM_ALREADY_PUBLISHED" == "true" ]]; then
+              echo "Error: ${PACKAGE_NAME}@${VERSION} is already published on npm, but GitHub Release ${TAG} is still a draft. Refusing to overwrite or publish a past version release with current commit ${GITHUB_SHA} artifacts." >&2
+              exit 1
+            fi
             gh release upload "${TAG}" "${assets[@]}" --clobber
-            edit_args=(--draft=false)
+            edit_args=(--draft=false --target "${GITHUB_SHA}")
             if [[ "$PRERELEASE" == "true" ]]; then
               edit_args+=(--prerelease)
             else
@@ -462,6 +532,10 @@ jobs:
           else
             combined_lower="$(printf '%s\n%s' "$view_stdout" "$view_stderr" | tr '[:upper:]' '[:lower:]')"
             if [[ "$combined_lower" == *"release not found"* || "$combined_lower" == *"http 404"* ]]; then
+              if [[ "$NPM_ALREADY_PUBLISHED" == "true" ]]; then
+                echo "Error: ${PACKAGE_NAME}@${VERSION} is already published on npm, but GitHub Release ${TAG} was not found. Refusing to create a past version release from current commit ${GITHUB_SHA} artifacts." >&2
+                exit 1
+              fi
               create_args=(--target "${GITHUB_SHA}" --title "${TAG}" --generate-notes)
               if [[ "$PRERELEASE" == "true" ]]; then
                 create_args+=(--prerelease)
@@ -475,6 +549,6 @@ jobs:
               if [[ -n "$view_stderr" ]]; then
                 printf '%s\n' "$view_stderr" >&2
               fi
-              exit "$view_status"
+              exit 1
             fi
           fi
