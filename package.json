@@ -1,6 +1,6 @@
 {
   "name": "@yangga/doc-harness",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Document-driven vibecoding harness CLI (dh) and agent skill bundle",
   "license": "MIT",
   "type": "module",
