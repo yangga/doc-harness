@@ -103,15 +103,15 @@ describe('README.md', () => {
   const byTitle = new Map(sections.map((section) => [section.title, section.body]));
 
   const requiredSections = [
-    '무엇인가',
-    '요구 사항',
-    '빌드와 init',
-    '설치 뒤 할 일',
-    '에이전트별 신뢰 절차',
-    '명령 목록',
-    '작업 흐름과 PR 리뷰 시점',
-    '하네스 버전 올리기',
-    '한계와 미검증 항목',
+    'What It Is',
+    'Requirements',
+    'Build and Init',
+    'Post-Install Setup',
+    'Agent Trust Setup',
+    'Command Reference',
+    'Workflow and PR Review Timing',
+    'Upgrading the Harness',
+    'Limitations and Unverified Items',
   ] as const;
 
   it('contains all 9 required H2 sections in order with non-empty bodies', () => {
@@ -124,7 +124,7 @@ describe('README.md', () => {
   });
 
   it('documents key operational rules, constraints, and verification status', () => {
-    const what = byTitle.get('무엇인가') ?? '';
+    const what = byTitle.get('What It Is') ?? '';
     expect(what).toContain('tooling/doc-harness/dh.mjs');
     expect(what).toContain('dh-run');
     expect(what).toContain('dh-close');
@@ -133,14 +133,19 @@ describe('README.md', () => {
     expect(what).toContain('ts-pnpm');
     expect(what).toContain('AGENTS.md');
     expect(what).toContain('.agents/skills/');
+    expect(what).toContain('`초안`');
+    expect(what).toContain('`승인`');
+    expect(what).toContain('`시행`');
+    expect(what).toContain('`retired`');
 
-    const requirements = byTitle.get('요구 사항') ?? '';
+    const requirements = byTitle.get('Requirements') ?? '';
     expect(requirements).toContain('22');
     expect(requirements).toContain('lefthook');
     expect(requirements).toContain('pnpm');
     expect(requirements).toContain('Windows');
+    expect(requirements).toContain('#limitations-and-unverified-items');
 
-    const buildInit = byTitle.get('빌드와 init') ?? '';
+    const buildInit = byTitle.get('Build and Init') ?? '';
     expect(buildInit).toContain('pnpm build');
     expect(buildInit).toContain('node dist/dh.mjs init');
     expect(buildInit).toContain('--stack none|ts-pnpm');
@@ -150,33 +155,44 @@ describe('README.md', () => {
     expect(buildInit).toContain('prepare');
     expect(buildInit).toContain('pack-smoke');
     expect(buildInit).toContain('3-13');
+    expect(buildInit).toContain('.github/workflows/release.yml');
+    expect(buildInit).toContain('release-main');
+    expect(buildInit).toContain('NODE_AUTH_TOKEN');
+    expect(buildInit).toContain('--userconfig=/dev/null');
+    expect(buildInit).toContain('E404');
+    expect(buildInit).toContain('NPM_TOKEN');
+    expect(buildInit).toContain('npm publish --provenance --access public');
+    expect(buildInit).toContain('dh.mjs.sha256');
 
-    const postInstall = byTitle.get('설치 뒤 할 일') ?? '';
+    const postInstall = byTitle.get('Post-Install Setup') ?? '';
     expect(postInstall).toContain('pnpm install');
     expect(postInstall).toContain('.prettierignore');
+    expect(postInstall).toContain('`## 규칙`');
     expect(postInstall).toContain('rulesHash');
     expect(postInstall).toContain('lefthook install');
     expect(postInstall).toContain('git update-index --skip-worktree');
     expect(postInstall).toContain('CODEOWNERS');
     expect(postInstall).toContain('gate');
 
-    const agentTrust = byTitle.get('에이전트별 신뢰 절차') ?? '';
+    const agentTrust = byTitle.get('Agent Trust Setup') ?? '';
     expect(agentTrust).toContain('0.172.0');
     expect(agentTrust).toContain('Hooks need review');
     expect(agentTrust).toContain('DH_ALLOW_PROTECTED=1');
     expect(agentTrust).toContain('e2105');
-    expect(agentTrust).toContain('앞머리 평문 배치 규칙');
+    expect(agentTrust).toContain('leading plain-text placement rule');
     expect(agentTrust).toContain('@AGENTS.md');
+    expect(agentTrust).toContain('`사람에게 물을 때는 AskUserQuestion 을 쓴다.`');
     expect(agentTrust).toContain('AskUserQuestion');
     expect(agentTrust).toContain('context.fileName');
-    expect(agentTrust).toContain('폴더 신뢰');
+    expect(agentTrust).toContain('Folder Trust');
 
-    const commands = byTitle.get('명령 목록') ?? '';
+    const commands = byTitle.get('Command Reference') ?? '';
     expect(commands).toContain('upgrade');
     expect(commands).toContain('--dry-run');
     expect(commands).toContain('--allow-downgrade');
     expect(commands).toContain('policy decide');
     expect(commands).toContain('e918');
+    expect(commands).toContain('e760');
     expect(commands).toContain('policy amend');
     expect(commands).toContain('change retire');
     expect(commands).toContain('--superseded-by');
@@ -184,15 +200,19 @@ describe('README.md', () => {
     expect(commands).toContain('stack ts-pnpm');
     expect(commands).toContain('selftest [--on-disk]');
     expect(commands).toContain('--version');
+    expect(commands).toContain('`초안`');
+    expect(commands).toContain('`승인`');
+    expect(commands).toContain('`시행`');
+    expect(commands).toContain('`## 규칙`');
 
-    const workflow = byTitle.get('작업 흐름과 PR 리뷰 시점') ?? '';
+    const workflow = byTitle.get('Workflow and PR Review Timing') ?? '';
     expect(workflow).toContain('open-change-on-merge');
     expect(workflow).toContain('change close');
     expect(workflow).toContain('--dry-run');
     expect(workflow).toContain('diff');
     expect(workflow).toContain('policy rekey');
 
-    const upgrade = byTitle.get('하네스 버전 올리기') ?? '';
+    const upgrade = byTitle.get('Upgrading the Harness') ?? '';
     expect(upgrade).toContain('@yangga/doc-harness');
     expect(upgrade).toContain('doc-harness upgrade');
     expect(upgrade).toContain('--dry-run');
@@ -201,15 +221,21 @@ describe('README.md', () => {
     expect(upgrade).toContain('doctor --fix');
     expect(upgrade).toContain('check');
 
-    const limits = byTitle.get('한계와 미검증 항목') ?? '';
+    const limits = byTitle.get('Limitations and Unverified Items') ?? '';
     expect(limits).toContain('0.172.0');
+    expect(limits).toContain('Live-verified');
+    expect(limits).toContain('Claude Code');
     expect(limits).toContain('e1991');
+    expect(limits).toContain('Gemini CLI');
     expect(limits).toContain('e760');
+    expect(limits).toContain('Docs-based, not live-verified');
     expect(limits).toContain('GitHub Actions');
+    expect(limits).toContain('Not live-verified');
     expect(limits).toContain('Windows');
+    expect(limits).toContain('Unsupported');
     expect(limits).toContain('CODEOWNERS');
-    expect(limits).toContain('PR 리뷰');
-    expect(limits).toContain('셸');
+    expect(limits).toContain('PR review');
+    expect(limits).toContain('Shell bypass');
   });
 
   it('contains no personal home absolute paths across README.md, docs/**, e2e/agent-run.md, and e2e/agent-runs/**', () => {
